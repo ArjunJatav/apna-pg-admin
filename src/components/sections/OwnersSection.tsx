@@ -7,10 +7,15 @@ import type { AdminOwner } from '@/types/admin';
 interface OwnersSectionProps {
   owners: AdminOwner[];
   onCyclePlan: (id: string) => void;
+  onToggleBilling: (id: string) => void;
 }
 
-/** Displays PG owners, subscription tiers, billing status, and plan-switching action. */
-export function OwnersSection({ owners, onCyclePlan }: OwnersSectionProps): React.JSX.Element {
+/** Super Admin view for managing PG owners, subscription tiers, and billing health. */
+export function OwnersSection({
+  owners,
+  onCyclePlan,
+  onToggleBilling,
+}: OwnersSectionProps): React.JSX.Element {
   const columns = useMemo<Array<TableColumn<AdminOwner>>>(
     () => [
       { key: 'name', header: 'Owner', cellClassName: 'cell-strong', render: o => o.name },
@@ -30,16 +35,24 @@ export function OwnersSection({ owners, onCyclePlan }: OwnersSectionProps): Reac
         key: 'action',
         header: 'Action',
         render: o => (
-          <button
-            type="button"
-            className="primary-btn action-btn-sm"
-            onClick={() => onCyclePlan(o.id)}>
-            Switch Plan
-          </button>
+          <div className="table-actions">
+            <button
+              type="button"
+              className="primary-btn action-btn-sm"
+              onClick={() => onCyclePlan(o.id)}>
+              Switch Plan
+            </button>
+            <button
+              type="button"
+              className="glass-pill action-btn-sm"
+              onClick={() => onToggleBilling(o.id)}>
+              {o.subscriptionStatus === 'active' ? 'Flag Past Due' : 'Mark Active'}
+            </button>
+          </div>
         ),
       },
     ],
-    [onCyclePlan],
+    [onCyclePlan, onToggleBilling],
   );
 
   return (

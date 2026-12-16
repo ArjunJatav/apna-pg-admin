@@ -4,10 +4,12 @@ import { StatCard } from '@/components/ui/StatCard';
 import { StatusChip } from '@/components/ui/StatusChip';
 import { formatInr, getPropertyStatusMeta } from '@/lib/formatters';
 import type { AdminMetrics, AdminProperty } from '@/types/admin';
+import type { UserRole } from '@/types/auth';
 
 interface OverviewSectionProps {
   metrics: AdminMetrics;
   properties: AdminProperty[];
+  role: UserRole;
 }
 
 const OVERVIEW_COLUMNS: Array<TableColumn<AdminProperty>> = [
@@ -35,18 +37,29 @@ const OVERVIEW_COLUMNS: Array<TableColumn<AdminProperty>> = [
   },
 ];
 
-/** Platform KPI summary cards and property performance breakdown. */
-export function OverviewSection({ metrics, properties }: OverviewSectionProps): React.JSX.Element {
+/** Role-aware KPI summary cards and property performance breakdown. */
+export function OverviewSection({
+  metrics,
+  properties,
+  role,
+}: OverviewSectionProps): React.JSX.Element {
+  const isSuperAdmin = role === 'super_admin';
+  const vacantBeds = Math.max(0, metrics.totalBeds - metrics.occupiedBeds);
+
   return (
     <>
       <div className="stats-grid">
         <StatCard
-          label="Active PG Properties"
+          label={isSuperAdmin ? 'Active PG Properties' : 'My Active Properties'}
           value={String(metrics.activePropertiesCount)}
-          subtitle={`${metrics.ownersCount} registered owners`}
+          subtitle={
+            isSuperAdmin
+              ? `${metrics.ownersCount} registered owners`
+              : `${vacantBeds} vacant beds available`
+          }
         />
         <StatCard
-          label="Platform Occupancy"
+          label={isSuperAdmin ? 'Platform Occupancy' : 'Property Occupancy'}
           value={`${metrics.occupancyPct}%`}
           subtitle={`${metrics.occupiedBeds} / ${metrics.totalBeds} beds filled`}
         />
@@ -63,7 +76,7 @@ export function OverviewSection({ metrics, properties }: OverviewSectionProps): 
       </div>
 
       <DataTable
-        title="Property Performance"
+        title={isSuperAdmin ? 'Property Performance' : 'My Properties Performance'}
         rows={properties}
         columns={OVERVIEW_COLUMNS}
         getRowKey={p => p.id}

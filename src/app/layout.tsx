@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { Manrope } from 'next/font/google';
 import React from 'react';
+import { AuthProvider } from '@/context/AuthContext';
 import '../styles/liquidGlass.css';
 
 const manrope = Manrope({
@@ -21,7 +22,9 @@ export default function RootLayout({
 }>): React.JSX.Element {
   return (
     <html lang="en" suppressHydrationWarning>
-      <body className={manrope.className}>{children}</body>
+      <body className={manrope.className}>
+        <AuthProvider>{children}</AuthProvider>
+      </body>
     </html>
   );
 }

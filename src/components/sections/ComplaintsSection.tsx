@@ -1,13 +1,27 @@
-import React, { useMemo } from 'react';
+'use client';
+
+import React, { useMemo, useState } from 'react';
+import { Send, X } from 'lucide-react';
 import { DataTable, type TableColumn } from '@/components/ui/DataTable';
+import { GlassCard } from '@/components/ui/GlassCard';
 import { StatusChip } from '@/components/ui/StatusChip';
+import type { NewWhatsAppLogInput } from '@/domain/adminReducer';
+import type { RoleCapabilities } from '@/domain/permissions';
 import { getComplaintStatusMeta, getWhatsAppStatusMeta } from '@/lib/formatters';
-import type { AdminComplaint, AdminWhatsAppLog } from '@/types/admin';
+import type {
+  AdminComplaint,
+  AdminProperty,
+  AdminWhatsAppLog,
+  ComplaintStatus,
+} from '@/types/admin';
 
 interface ComplaintsSectionProps {
   complaints: AdminComplaint[];
   whatsAppLogs: AdminWhatsAppLog[];
-  onResolveComplaint: (id: string) => void;
+  properties: AdminProperty[];
+  capabilities: RoleCapabilities;
+  onUpdateComplaintStatus: (id: string, status: ComplaintStatus) => void;
+  onSendWhatsAppNotice: (payload: NewWhatsAppLogInput) => void;
 }
 
 const WHATSAPP_COLUMNS: Array<TableColumn<AdminWhatsAppLog>> = [
@@ -30,12 +44,20 @@ const WHATSAPP_COLUMNS: Array<TableColumn<AdminWhatsAppLog>> = [
   },
 ];
 
-/** Displays escalated tenant complaints alongside WhatsApp Business delivery logs. */
+/** Displays complaints and WhatsApp logs with role-specific workflow actions. */
 export function ComplaintsSection({
   complaints,
   whatsAppLogs,
-  onResolveComplaint,
+  properties,
+  capabilities,
+  onUpdateComplaintStatus,
+  onSendWhatsAppNotice,
 }: ComplaintsSectionProps): React.JSX.Element {
+  const [showNoticeForm, setShowNoticeForm] = useState(false);
+  const [recipientPhone, setRecipientPhone] = useState('+91 99002 44556');
+  const [templateName, setTemplateName] = useState('rent_due_reminder');
+  const [propertyName, setPropertyName] = useState(properties[0]?.name ?? '');
+
   const complaintColumns = useMemo<Array<TableColumn<AdminComplaint>>>(
     () => [
       { key: 'title', header: 'Issue', cellClassName: 'cell-strong', render: c => c.title },
@@ -53,37 +75,148 @@ export function ComplaintsSection({
       {
         key: 'action',
         header: 'Action',
-        render: c =>
-          c.status !== 'resolved' ? (
-            <button
-              type="button"
-              className="primary-btn action-btn-sm"
-              onClick={() => onResolveComplaint(c.id)}>
-              Mark Resolved
-            </button>
-          ) : (
-            '—'
-          ),
+        render: c => {
+          if (c.status === 'resolved') {
+            return '—';
+          }
+          return (
+            <div className="table-actions">
+              {capabilities.canAdvanceComplaint && c.status === 'open' ? (
+                <button
+                  type="button"
+                  className="glass-pill action-btn-sm"
+                  onClick={() => onUpdateComplaintStatus(c.id, 'in_progress')}>
+                  Start Work
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="primary-btn action-btn-sm"
+                onClick={() => onUpdateComplaintStatus(c.id, 'resolved')}>
+                Mark Resolved
+              </button>
+            </div>
+          );
+        },
       },
     ],
-    [onResolveComplaint],
+    [capabilities.canAdvanceComplaint, onUpdateComplaintStatus],
   );
+
+  function handleSendNotice(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const targetProperty = propertyName || properties[0]?.name || '';
+    if (!recipientPhone.trim() || !templateName || !targetProperty) {
+      return;
+    }
+
+    onSendWhatsAppNotice({
+      recipientPhone: recipientPhone.trim(),
+      templateName,
+      propertyName: targetProperty,
+    });
+    setShowNoticeForm(false);
+  }
 
   return (
     <>
       <DataTable
-        title="Escalated Complaints"
+        title={capabilities.canAdvanceComplaint ? 'Property Complaints' : 'Escalated Complaints'}
         rows={complaints}
         columns={complaintColumns}
         getRowKey={c => c.id}
         emptyMessage="No complaints match your search."
       />
 
+      {capabilities.canSendWhatsAppNotice && showNoticeForm ? (
+        <GlassCard className="inline-form-card">
+          <div className="table-header-row">
+            <h2 className="section-title">Send WhatsApp Notice</h2>
+            <button
+              type="button"
+              className="glass-pill action-btn-sm"
+              onClick={() => setShowNoticeForm(false)}>
+              <X size={13} />
+            </button>
+          </div>
+          <form onSubmit={handleSendNotice} className="auth-form">
+            <div className="inline-form-grid">
+              <div className="field-group">
+                <label className="field-label" htmlFor="wa-property">
+                  Property
+                </label>
+                <select
+                  id="wa-property"
+                  className="glass-input"
+                  value={propertyName || properties[0]?.name || ''}
+                  onChange={e => setPropertyName(e.target.value)}
+                  required>
+                  {properties.map(p => (
+                    <option key={p.id} value={p.name}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="field-group">
+                <label className="field-label" htmlFor="wa-template">
+                  Template
+                </label>
+                <select
+                  id="wa-template"
+                  className="glass-input"
+                  value={templateName}
+                  onChange={e => setTemplateName(e.target.value)}
+                  required>
+                  <option value="rent_due_reminder">rent_due_reminder</option>
+                  <option value="rent_receipt_confirmed">rent_receipt_confirmed</option>
+                  <option value="maintenance_update">maintenance_update</option>
+                </select>
+              </div>
+              <div className="field-group">
+                <label className="field-label" htmlFor="wa-phone">
+                  Recipient Phone
+                </label>
+                <input
+                  id="wa-phone"
+                  className="glass-input"
+                  value={recipientPhone}
+                  onChange={e => setRecipientPhone(e.target.value)}
+                  placeholder="+91 99002 44556"
+                  required
+                />
+              </div>
+            </div>
+            <div className="inline-form-actions">
+              <button type="submit" className="primary-btn action-btn-sm btn-with-icon">
+                <Send size={13} />
+                <span>Send Notice</span>
+              </button>
+            </div>
+          </form>
+        </GlassCard>
+      ) : null}
+
       <DataTable
-        title="Official WhatsApp Business Logs"
+        title={
+          capabilities.canSendWhatsAppNotice
+            ? 'Tenant WhatsApp Notices'
+            : 'Official WhatsApp Business Logs'
+        }
         rows={whatsAppLogs}
         columns={WHATSAPP_COLUMNS}
         getRowKey={log => log.id}
+        headerAction={
+          capabilities.canSendWhatsAppNotice && properties.length > 0 && !showNoticeForm ? (
+            <button
+              type="button"
+              className="primary-btn action-btn-sm btn-with-icon"
+              onClick={() => setShowNoticeForm(true)}>
+              <Send size={13} />
+              <span>Send Notice</span>
+            </button>
+          ) : null
+        }
         emptyMessage="No WhatsApp logs match your search."
       />
     </>

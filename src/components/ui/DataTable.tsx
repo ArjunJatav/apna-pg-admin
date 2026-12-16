@@ -13,6 +13,7 @@ interface DataTableProps<T> {
   rows: T[];
   columns: Array<TableColumn<T>>;
   getRowKey: (row: T) => string;
+  headerAction?: React.ReactNode;
   emptyMessage?: string;
 }
 
@@ -22,11 +23,15 @@ export function DataTable<T>({
   rows,
   columns,
   getRowKey,
+  headerAction,
   emptyMessage = 'No matching records found.',
 }: DataTableProps<T>): React.JSX.Element {
   return (
     <GlassCard className="glass-table-wrap">
-      <h2 className="section-title">{title}</h2>
+      <div className="table-header-row">
+        <h2 className="section-title">{title}</h2>
+        {headerAction ?? null}
+      </div>
       <table className="glass-table">
         <thead>
           <tr>

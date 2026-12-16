@@ -1,6 +1,7 @@
 import React from 'react';
-import { Moon, Search, Sun, X } from 'lucide-react';
+import { Search, X } from 'lucide-react';
 import { GlassCard } from '@/components/ui/GlassCard';
+import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import type { ThemeMode } from '@/types/admin';
 
 interface TopbarProps {
@@ -41,14 +42,7 @@ export function Topbar({
           ) : null}
         </div>
 
-        <button
-          type="button"
-          className="glass-pill theme-toggle-btn"
-          onClick={onToggleTheme}
-          aria-label={`Switch to ${themeMode === 'light' ? 'dark' : 'light'} mode`}>
-          {themeMode === 'light' ? <Moon size={16} /> : <Sun size={16} />}
-          <span>{themeMode === 'light' ? 'Dark Mode' : 'Light Mode'}</span>
-        </button>
+        <ThemeToggle themeMode={themeMode} onToggle={onToggleTheme} />
       </GlassCard>
     </header>
   );

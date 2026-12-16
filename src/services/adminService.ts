@@ -1,6 +1,7 @@
 import { ADMIN_DEMO_DATA } from '@/data/fixtures/adminDemoData';
 import { getSupabaseClient } from '@/lib/supabase/client';
 import type { AdminDataset, AdminProperty } from '@/types/admin';
+import type { AdminUser } from '@/types/auth';
 
 interface SupabasePropertyRow {
   id: string | number;
@@ -21,14 +22,46 @@ function mapSupabaseProperty(row: SupabasePropertyRow): AdminProperty {
   };
 }
 
+function withNewOwnerStarterProperty(dataset: AdminDataset, user?: AdminUser | null): AdminDataset {
+  if (!user || user.role !== 'pg_owner') {
+    return dataset;
+  }
+
+  const normalizedName = user.fullName.trim().toLowerCase();
+  const hasExistingProperties = dataset.properties.some(
+    p => p.ownerName.trim().toLowerCase() === normalizedName,
+  );
+
+  if (hasExistingProperties) {
+    return dataset;
+  }
+
+  return {
+    ...dataset,
+    properties: [
+      ...dataset.properties,
+      {
+        id: `prop-owner-${user.id}`,
+        name: user.organization || `${user.fullName} PG`,
+        ownerName: user.fullName,
+        city: 'Bengaluru',
+        totalBeds: 20,
+        occupiedBeds: 0,
+        monthlyRevenue: 0,
+        status: 'active',
+      },
+    ],
+  };
+}
+
 /**
- * Loads the Super Admin dataset from Supabase when configured,
+ * Loads the admin dataset from Supabase when configured,
  * falling back to the local preview fixtures otherwise.
  */
-export async function fetchAdminDataset(): Promise<AdminDataset> {
+export async function fetchAdminDataset(user?: AdminUser | null): Promise<AdminDataset> {
   const supabase = getSupabaseClient();
   if (!supabase) {
-    return ADMIN_DEMO_DATA;
+    return withNewOwnerStarterProperty(ADMIN_DEMO_DATA, user);
   }
 
   try {
@@ -38,15 +71,18 @@ export async function fetchAdminDataset(): Promise<AdminDataset> {
       .limit(50);
 
     if (error || !data || data.length === 0) {
-      return ADMIN_DEMO_DATA;
+      return withNewOwnerStarterProperty(ADMIN_DEMO_DATA, user);
     }
 
-    return {
-      ...ADMIN_DEMO_DATA,
-      source: 'supabase',
-      properties: (data as SupabasePropertyRow[]).map(mapSupabaseProperty),
-    };
+    return withNewOwnerStarterProperty(
+      {
+        ...ADMIN_DEMO_DATA,
+        source: 'supabase',
+        properties: (data as SupabasePropertyRow[]).map(mapSupabaseProperty),
+      },
+      user,
+    );
   } catch {
-    return ADMIN_DEMO_DATA;
+    return withNewOwnerStarterProperty(ADMIN_DEMO_DATA, user);
   }
 }

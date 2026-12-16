@@ -1,5 +1,6 @@
 import { matchesSearch } from '@/lib/formatters';
 import type { AdminDataset, AdminMetrics } from '@/types/admin';
+import type { AdminUser } from '@/types/auth';
 
 const EMPTY_METRICS: AdminMetrics = {
   activePropertiesCount: 0,
@@ -12,7 +13,39 @@ const EMPTY_METRICS: AdminMetrics = {
   openComplaintsCount: 0,
 };
 
-/** Computes platform-wide KPI metrics from the current admin dataset. */
+/** Restricts dataset visibility to the signed-in user's role and owned properties. */
+export function selectScopedDataset(
+  dataset: AdminDataset | null,
+  user: AdminUser | null,
+): AdminDataset | null {
+  if (!dataset || !user || user.role === 'super_admin') {
+    return dataset;
+  }
+
+  const ownerNameNormalized = user.fullName.trim().toLowerCase();
+  const ownedProperties = dataset.properties.filter(
+    property => property.ownerName.trim().toLowerCase() === ownerNameNormalized,
+  );
+  const ownedPropertyNames = new Set(ownedProperties.map(p => p.name));
+
+  return {
+    source: dataset.source,
+    properties: ownedProperties,
+    owners: dataset.owners.filter(
+      owner => owner.name.trim().toLowerCase() === ownerNameNormalized,
+    ),
+    tenants: dataset.tenants.filter(tenant => ownedPropertyNames.has(tenant.propertyName)),
+    invoices: dataset.invoices.filter(invoice => ownedPropertyNames.has(invoice.propertyName)),
+    complaints: dataset.complaints.filter(complaint =>
+      ownedPropertyNames.has(complaint.propertyName),
+    ),
+    whatsAppLogs: dataset.whatsAppLogs.filter(log =>
+      ownedPropertyNames.has(log.propertyName),
+    ),
+  };
+}
+
+/** Computes platform-wide or owner-scoped KPI metrics from a dataset. */
 export function selectAdminMetrics(dataset: AdminDataset | null): AdminMetrics {
   if (!dataset) {
     return EMPTY_METRICS;
