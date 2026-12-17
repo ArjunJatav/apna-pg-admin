@@ -1,5 +1,6 @@
 # Dependencies
-/node_modules
+/node_modules/
+**/node_modules/
 /.pnp
 .pnp.*
 .yarn/*
@@ -12,6 +13,9 @@
 /.next/
 /out/
 /build
+/frontend-admin/.next/
+/frontend-admin/out/
+/frontend-admin/build/
 
 # TypeScript
 *.tsbuildinfo
