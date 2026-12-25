@@ -62,6 +62,11 @@ export function InventorySection({
   const [floorEdit, setFloorEdit] = useState<UpdateFloorInput | null>(null);
   const [roomEdit, setRoomEdit] = useState<UpdateRoomInput | null>(null);
   const [bedEdit, setBedEdit] = useState<UpdateBedInput | null>(null);
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkStartRoom, setBulkStartRoom] = useState('101');
+  const [bulkRoomCount, setBulkRoomCount] = useState('5');
+  const [roomFilter, setRoomFilter] = useState<'all' | 'empty' | 'ac' | 'non_ac'>('all');
+  const [rentFilter, setRentFilter] = useState<'all' | 'under_7000' | '7000_9000' | 'over_9000'>('all');
 
   const propertyBuildings = useMemo(
     () => dataset.buildings.filter(building => building.propertyId === propertyId),
@@ -74,6 +79,19 @@ export function InventorySection({
   const floorRooms = dataset.rooms.filter(room => room.floorId === selectedFloor?.id);
   const selectedRoom = floorRooms.find(room => room.id === roomId) ?? floorRooms[0];
   const roomBeds = dataset.beds.filter(bed => bed.roomId === selectedRoom?.id);
+  const filteredFloorRooms = floorRooms.filter(room => {
+    if (roomFilter === 'ac' && !room.hasAc) return false;
+    if (roomFilter === 'non_ac' && room.hasAc) return false;
+    if (roomFilter === 'empty') {
+      const hasOccupiedBed = dataset.beds.some(bed =>
+        bed.roomId === room.id && bed.status === 'occupied');
+      if (hasOccupiedBed) return false;
+    }
+    if (rentFilter === 'under_7000' && room.monthlyRent >= 7000) return false;
+    if (rentFilter === '7000_9000' && (room.monthlyRent < 7000 || room.monthlyRent > 9000)) return false;
+    if (rentFilter === 'over_9000' && room.monthlyRent <= 9000) return false;
+    return true;
+  });
 
   function submit(
     event: React.FormEvent<HTMLFormElement>,
@@ -127,7 +145,10 @@ export function InventorySection({
           <div>
             <p className="section-eyebrow">Property arrangement</p>
             <h2 className="section-title">
-              {selectedBuilding?.name ?? 'No building'} / {selectedFloor?.name ?? 'No floor'}
+              {dataset.properties.find(property => property.id === propertyId)?.name ?? 'Property'}
+              {' > '}{selectedBuilding?.name ?? 'Building'}
+              {' > '}{selectedFloor?.name ?? 'Floor'}
+              {selectedRoom ? ` > Room ${selectedRoom.roomNumber}` : ''}
             </h2>
           </div>
           {selectedFloor ? (
@@ -312,7 +333,7 @@ export function InventorySection({
           ) : null}
           {capabilities.canManageInventory ? (
             <form
-              className="inventory-add-form"
+              className="inventory-create-card"
               onSubmit={event =>
                 void submit(event, () => {
                   const name = buildingName.trim();
@@ -326,16 +347,26 @@ export function InventorySection({
                     return saved;
                   });
                 })}>
-              <input
-                className="glass-input"
-                value={buildingName}
-                onChange={event => setBuildingName(event.target.value)}
-                placeholder="Building name"
-                aria-label="Building name"
-                required
-              />
-              <button type="submit" className="primary-btn action-btn-sm btn-with-icon">
-                <Plus size={13} /> Add
+              <div className="inventory-create-card-header">
+                <div>
+                  <p className="section-eyebrow">New building</p>
+                  <h3>Add Building</h3>
+                </div>
+                <span className="inventory-create-icon"><Building2 size={18} /></span>
+              </div>
+              <div className="field-group">
+                <label className="field-label" htmlFor="building-name">Building name</label>
+                <input
+                  id="building-name"
+                  className="glass-input"
+                  value={buildingName}
+                  onChange={event => setBuildingName(event.target.value)}
+                  placeholder="e.g. Building A"
+                  required
+                />
+              </div>
+              <button type="submit" className="primary-btn action-btn-lg btn-with-icon">
+                <Plus size={15} /> Add building
               </button>
             </form>
           ) : null}
@@ -404,7 +435,7 @@ export function InventorySection({
           ) : null}
           {capabilities.canManageInventory && selectedBuilding ? (
             <form
-              className="inventory-add-form"
+              className="inventory-add-form inventory-create-form"
               onSubmit={event =>
                 void submit(event, async () => {
                   const payload: NewFloorInput = {
@@ -444,7 +475,29 @@ export function InventorySection({
 
         <GlassCard className="inline-form-card">
           <h2 className="section-title">Rooms</h2>
-          {floorRooms.map(room => {
+          <div className="section-filter-bar" aria-label="Room filters">
+            <select
+              className="glass-input"
+              aria-label="Room availability filter"
+              value={roomFilter}
+              onChange={event => setRoomFilter(event.target.value as typeof roomFilter)}>
+              <option value="all">All rooms</option>
+              <option value="empty">Empty rooms</option>
+              <option value="ac">AC rooms</option>
+              <option value="non_ac">Non-AC rooms</option>
+            </select>
+            <select
+              className="glass-input"
+              aria-label="Room rent filter"
+              value={rentFilter}
+              onChange={event => setRentFilter(event.target.value as typeof rentFilter)}>
+              <option value="all">All rent ranges</option>
+              <option value="under_7000">Under ₹7,000</option>
+              <option value="7000_9000">₹7,000–₹9,000</option>
+              <option value="over_9000">Over ₹9,000</option>
+            </select>
+          </div>
+          {filteredFloorRooms.map(room => {
             const count = dataset.beds.filter(bed => bed.roomId === room.id).length;
             return (
               <button
@@ -463,7 +516,9 @@ export function InventorySection({
               </button>
             );
           })}
-          {!floorRooms.length ? <p className="cell-muted">Select or add a floor.</p> : null}
+          {!filteredFloorRooms.length ? (
+            <p className="cell-muted">No rooms match these filters.</p>
+          ) : null}
           {capabilities.canManageInventory && selectedRoom ? (
             <button
               type="button"
@@ -553,7 +608,7 @@ export function InventorySection({
           ) : null}
           {capabilities.canManageInventory && selectedFloor ? (
             <form
-              className="inventory-add-form"
+              className="inventory-create-card room-create-card"
               onSubmit={event =>
                 void submit(event, async () => {
                   const parsedRent = Number(roomRent);
@@ -576,56 +631,141 @@ export function InventorySection({
                   }
                   return saved;
                 })}>
-              <input
-                className="glass-input"
-                value={roomNumber}
-                onChange={event => setRoomNumber(event.target.value)}
-                placeholder="Room number"
-                aria-label="Room number"
-                required
-              />
-              <select
-                className="glass-input"
-                value={roomType}
-                onChange={event => setRoomType(event.target.value as NewRoomInput['roomType'])}
-                aria-label="Room type">
-                <option value="single">Single</option>
-                <option value="double">Double</option>
-                <option value="triple">Triple</option>
-                <option value="four">Four sharing</option>
-              </select>
-              <select
-                className="glass-input"
-                value={bathroomType}
-                onChange={event =>
-                  setBathroomType(event.target.value as NewRoomInput['bathroomType'])
-                }
-                aria-label="Bathroom type">
-                <option value="common">Common bathroom</option>
-                <option value="attached">Attached bathroom</option>
-              </select>
-              <input
-                className="glass-input"
-                type="number"
-                min="0"
-                value={roomRent}
-                onChange={event => setRoomRent(event.target.value)}
-                placeholder="Monthly rent per bed"
-                aria-label="Room rent per bed"
-                required
-              />
-              <p className="inventory-room-bed-note">
-                Creates {ROOM_BED_CAPACITY[roomType]} available bed
-                {ROOM_BED_CAPACITY[roomType] === 1 ? '' : 's'} at this rent.
-              </p>
-              <label className="inventory-checkbox">
-                <input type="checkbox" checked={hasAc} onChange={event => setHasAc(event.target.checked)} />
-                AC
-              </label>
-              <button type="submit" className="primary-btn action-btn-sm btn-with-icon">
-                <Plus size={13} /> Add room
+              <div className="inventory-create-card-header">
+                <div>
+                  <p className="section-eyebrow">New room</p>
+                  <h3>Add Room</h3>
+                </div>
+                <span className="inventory-create-icon"><DoorOpen size={18} /></span>
+              </div>
+              <div className="room-create-grid">
+                <div className="field-group">
+                  <label className="field-label" htmlFor="room-number">Room number</label>
+                  <input
+                    id="room-number"
+                    className="glass-input"
+                    value={roomNumber}
+                    onChange={event => setRoomNumber(event.target.value)}
+                    placeholder="e.g. 101"
+                    required
+                  />
+                </div>
+                <div className="field-group">
+                  <label className="field-label" htmlFor="room-rent">Rent per bed</label>
+                  <input
+                    id="room-rent"
+                    className="glass-input"
+                    type="number"
+                    min="0"
+                    value={roomRent}
+                    onChange={event => setRoomRent(event.target.value)}
+                    placeholder="₹8,500"
+                    required
+                  />
+                </div>
+              </div>
+              <fieldset className="room-option-group">
+                <legend>Sharing</legend>
+                <div className="room-option-grid">
+                  {(['single', 'double', 'triple', 'four'] as const).map(option => (
+                    <button
+                      type="button"
+                      key={option}
+                      className={`room-option ${roomType === option ? 'active' : ''}`}
+                      onClick={() => setRoomType(option)}>
+                      <strong>{ROOM_BED_CAPACITY[option]}</strong>
+                      <span>{option === 'single' ? 'Single' : option === 'double' ? 'Double' : option === 'triple' ? 'Triple' : 'Four sharing'}</span>
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+              <fieldset className="room-option-group">
+                <legend>Room features</legend>
+                <div className="room-feature-grid">
+                  <button
+                    type="button"
+                    className={`room-feature ${bathroomType === 'attached' ? 'active' : ''}`}
+                    onClick={() => setBathroomType(bathroomType === 'attached' ? 'common' : 'attached')}>
+                    Attached bathroom
+                  </button>
+                  <button
+                    type="button"
+                    className={`room-feature ${hasAc ? 'active' : ''}`}
+                    onClick={() => setHasAc(value => !value)}>
+                    Air conditioned
+                  </button>
+                </div>
+              </fieldset>
+              <div className="room-create-preview">
+                <div>
+                  <span>Bed preview</span>
+                  <strong>{ROOM_BED_CAPACITY[roomType]} available beds</strong>
+                </div>
+                <span>{formatInr(Number(roomRent) || 0)} per bed</span>
+              </div>
+              <button type="submit" className="primary-btn action-btn-lg btn-with-icon">
+                <Plus size={15} /> Add room
               </button>
             </form>
+          ) : null}
+          {capabilities.canManageInventory && selectedFloor ? (
+            <>
+              <button
+                type="button"
+                className="glass-pill action-btn-sm"
+                onClick={() => setBulkOpen(value => !value)}>
+                {bulkOpen ? 'Close bulk add' : 'Bulk add rooms'}
+              </button>
+              {bulkOpen ? (
+                <form
+                  className="inventory-add-form inventory-create-form"
+                  onSubmit={event =>
+                    void submit(event, async () => {
+                      const start = Number(bulkStartRoom);
+                      const count = Number(bulkRoomCount);
+                      if (!Number.isInteger(start) || !Number.isInteger(count) || count < 1 || count > 100) return false;
+                      for (let index = 0; index < count; index += 1) {
+                        const saved = await onAddRoom({
+                          floorId: selectedFloor.id,
+                          roomNumber: String(start + index),
+                          roomType,
+                          bathroomType,
+                          hasAc,
+                          monthlyRent: Number(roomRent),
+                          amenities: [],
+                        });
+                        if (saved === false) return false;
+                      }
+                      setBulkOpen(false);
+                      return true;
+                    })}>
+                  <input
+                    className="glass-input"
+                    type="number"
+                    min="1"
+                    value={bulkStartRoom}
+                    onChange={event => setBulkStartRoom(event.target.value)}
+                    aria-label="Starting room number"
+                    required
+                  />
+                  <input
+                    className="glass-input"
+                    type="number"
+                    min="1"
+                    max="100"
+                    value={bulkRoomCount}
+                    onChange={event => setBulkRoomCount(event.target.value)}
+                    aria-label="Number of rooms"
+                    required
+                  />
+                  <p className="inventory-room-bed-note">
+                    Preview: {bulkRoomCount} rooms starting at {bulkStartRoom},
+                    {' '}{ROOM_BED_CAPACITY[roomType]} beds per room.
+                  </p>
+                  <button type="submit" className="primary-btn action-btn-sm">Add rooms</button>
+                </form>
+              ) : null}
+            </>
           ) : null}
         </GlassCard>
 
@@ -696,7 +836,7 @@ export function InventorySection({
           selectedRoom &&
           roomBeds.length < ROOM_BED_CAPACITY[selectedRoom.roomType] ? (
             <form
-              className="inventory-add-form"
+              className="inventory-add-form inventory-create-form"
               onSubmit={event =>
                 void submit(event, async () => {
                   const parsedRent = Number(bedRent);

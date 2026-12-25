@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { GlassCard } from '@/components/ui/GlassCard';
 
 export interface TableColumn<T> {
@@ -26,6 +26,22 @@ export function DataTable<T>({
   headerAction,
   emptyMessage = 'No matching records found.',
 }: DataTableProps<T>): React.JSX.Element {
+  const [page, setPage] = useState(1);
+  const pageSize = 8;
+  const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
+  const pagedRows = useMemo(
+    () => rows.slice((page - 1) * pageSize, page * pageSize),
+    [rows, page],
+  );
+
+  useEffect(() => {
+    setPage(1);
+  }, [rows]);
+
+  useEffect(() => {
+    if (page > pageCount) setPage(pageCount);
+  }, [page, pageCount]);
+
   return (
     <GlassCard className="glass-table-wrap">
       <div className="table-header-row">
@@ -50,10 +66,10 @@ export function DataTable<T>({
               </td>
             </tr>
           ) : (
-            rows.map(row => (
+            pagedRows.map(row => (
               <tr key={getRowKey(row)}>
                 {columns.map(col => (
-                  <td key={col.key} className={col.cellClassName}>
+                  <td key={col.key} className={col.cellClassName} data-label={`${col.header}: `}>
                     {col.render(row)}
                   </td>
                 ))}
@@ -62,6 +78,27 @@ export function DataTable<T>({
           )}
         </tbody>
       </table>
+      {rows.length > pageSize ? (
+        <div className="data-table-pagination" aria-label="Table pagination">
+          <span>Page {page} of {pageCount}</span>
+          <div>
+            <button
+              type="button"
+              className="glass-pill action-btn-sm"
+              disabled={page === 1}
+              onClick={() => setPage(current => Math.max(1, current - 1))}>
+              Previous
+            </button>
+            <button
+              type="button"
+              className="glass-pill action-btn-sm"
+              disabled={page === pageCount}
+              onClick={() => setPage(current => Math.min(pageCount, current + 1))}>
+              Next
+            </button>
+          </div>
+        </div>
+      ) : null}
     </GlassCard>
   );
 }

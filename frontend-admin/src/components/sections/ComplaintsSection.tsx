@@ -60,6 +60,10 @@ export function ComplaintsSection({
   const [recipientPhone, setRecipientPhone] = useState('+91 99002 44556');
   const [templateName, setTemplateName] = useState('rent_due_reminder');
   const [propertyId, setPropertyId] = useState(properties[0]?.id ?? '');
+  const [activeTab, setActiveTab] = useState<'complaints' | 'messages'>('complaints');
+  const [statusFilter, setStatusFilter] = useState<'all' | ComplaintStatus>('all');
+  const [resolveId, setResolveId] = useState('');
+  const [resolveNote, setResolveNote] = useState('');
 
   const complaintColumns = useMemo<Array<TableColumn<AdminComplaint>>>(
     () => [
@@ -92,18 +96,44 @@ export function ComplaintsSection({
                   Start Work
                 </button>
               ) : null}
-              <button
-                type="button"
-                className="primary-btn action-btn-sm"
-                onClick={() => onUpdateComplaintStatus(c.id, 'resolved')}>
-                Mark Resolved
-              </button>
+              {resolveId === c.id ? (
+                <>
+                  <input
+                    className="glass-input"
+                    value={resolveNote}
+                    onChange={event => setResolveNote(event.target.value)}
+                    placeholder="Resolution note"
+                    aria-label="Resolution note"
+                  />
+                  <button
+                    type="button"
+                    className="primary-btn action-btn-sm"
+                    disabled={!resolveNote.trim()}
+                    onClick={() => {
+                      void onUpdateComplaintStatus(c.id, 'resolved');
+                      setResolveId('');
+                      setResolveNote('');
+                    }}>
+                    Confirm resolve
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="primary-btn action-btn-sm"
+                  onClick={() => {
+                    setResolveId(c.id);
+                    setResolveNote('');
+                  }}>
+                  Mark Resolved
+                </button>
+              )}
             </div>
           );
         },
       },
     ],
-    [capabilities.canAdvanceComplaint, onUpdateComplaintStatus],
+    [capabilities.canAdvanceComplaint, onUpdateComplaintStatus, resolveId, resolveNote],
   );
 
   async function handleSendNotice(event: React.FormEvent<HTMLFormElement>) {
@@ -127,15 +157,45 @@ export function ComplaintsSection({
 
   return (
     <>
-      <DataTable
-        title={capabilities.canAdvanceComplaint ? 'Property Complaints' : 'Escalated Complaints'}
-        rows={complaints}
-        columns={complaintColumns}
-        getRowKey={c => c.id}
-        emptyMessage="No complaints match your search."
-      />
+      <div className="section-filter-bar" aria-label="Complaint and message tabs">
+        <button
+          type="button"
+          className={`glass-pill action-btn-sm ${activeTab === 'complaints' ? 'active' : ''}`}
+          onClick={() => setActiveTab('complaints')}>Complaints</button>
+        <button
+          type="button"
+          className={`glass-pill action-btn-sm ${activeTab === 'messages' ? 'active' : ''}`}
+          onClick={() => setActiveTab('messages')}>WhatsApp Messages</button>
+      </div>
+      {activeTab === 'complaints' ? (
+        <>
+          <div className="section-filter-bar" aria-label="Complaint status filters">
+            {([
+              ['all', 'All'],
+              ['open', 'Open'],
+              ['in_progress', 'In Progress'],
+              ['resolved', 'Resolved'],
+            ] as const).map(([value, label]) => (
+              <button
+                type="button"
+                key={value}
+                className={`glass-pill action-btn-sm ${statusFilter === value ? 'active' : ''}`}
+                onClick={() => setStatusFilter(value)}>
+                {label}
+              </button>
+            ))}
+          </div>
+          <DataTable
+            title={capabilities.canAdvanceComplaint ? 'Property Complaints' : 'Escalated Complaints'}
+            rows={statusFilter === 'all' ? complaints : complaints.filter(complaint => complaint.status === statusFilter)}
+            columns={complaintColumns}
+            getRowKey={c => c.id}
+            emptyMessage="No complaints match your search."
+          />
+        </>
+      ) : null}
 
-      {capabilities.canSendWhatsAppNotice && showNoticeForm ? (
+      {activeTab === 'messages' && capabilities.canSendWhatsAppNotice && showNoticeForm ? (
         <GlassCard className="inline-form-card">
           <div className="table-header-row">
             <h2 className="section-title">Send WhatsApp Notice</h2>
@@ -178,6 +238,9 @@ export function ComplaintsSection({
                   <option value="rent_due_reminder">rent_due_reminder</option>
                   <option value="rent_receipt_confirmed">rent_receipt_confirmed</option>
                   <option value="maintenance_update">maintenance_update</option>
+                  <option value="welcome_tenant">welcome_tenant</option>
+                  <option value="complaint_update">complaint_update</option>
+                  <option value="notice">notice</option>
                 </select>
               </div>
               <div className="field-group">
@@ -204,6 +267,7 @@ export function ComplaintsSection({
         </GlassCard>
       ) : null}
 
+      {activeTab === 'messages' ? (
       <DataTable
         title={
           capabilities.canSendWhatsAppNotice
@@ -226,6 +290,7 @@ export function ComplaintsSection({
         }
         emptyMessage="No WhatsApp logs match your search."
       />
+      ) : null}
     </>
   );
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { Plus, X } from 'lucide-react';
+import { Building2, Plus, X } from 'lucide-react';
 import { DataTable, type TableColumn } from '@/components/ui/DataTable';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { StatusChip } from '@/components/ui/StatusChip';
@@ -38,6 +38,14 @@ export function PropertiesSection({
   const [address, setAddress] = useState('');
   const [description, setDescription] = useState('');
   const [pgType, setPgType] = useState<NewPropertyInput['pgType']>('co_living');
+  const [pinCode, setPinCode] = useState('');
+  const [amenities, setAmenities] = useState('');
+  const [foodAvailable, setFoodAvailable] = useState(false);
+  const [houseRules, setHouseRules] = useState('');
+  const [noticePeriod, setNoticePeriod] = useState('');
+  const [managerName, setManagerName] = useState('');
+  const [managerPhone, setManagerPhone] = useState('');
+  const [propertyStep, setPropertyStep] = useState(1);
 
   const columns = useMemo<Array<TableColumn<AdminProperty>>>(() => {
     const base: Array<TableColumn<AdminProperty>> = [
@@ -133,10 +141,10 @@ export function PropertiesSection({
       address: address.trim(),
       description: description.trim(),
       pgType,
-      rules: '',
+      rules: houseRules.trim(),
       checkInTime: '12:00',
       checkOutTime: '10:00',
-      amenities: [],
+      amenities: amenities.split(',').map(item => item.trim()).filter(Boolean),
       latitude: null,
       longitude: null,
     });
@@ -249,90 +257,129 @@ export function PropertiesSection({
               <X size={13} />
             </button>
           </div>
-          <form onSubmit={handleCreate} className="auth-form">
-            <div className="inline-form-grid">
-              <div className="field-group">
-                <label className="field-label" htmlFor="prop-name">
-                  Property Name
-                </label>
-                <input
-                  id="prop-name"
-                  className="glass-input"
-                  value={name}
-                  onChange={e => setName(e.target.value)}
-                  placeholder="Annapurna Residency"
-                  required
-                />
-              </div>
-              <div className="field-group">
-                <label className="field-label" htmlFor="prop-city">
-                  City
-                </label>
-                <input
-                  id="prop-city"
-                  className="glass-input"
-                  value={city}
-                  onChange={e => setCity(e.target.value)}
-                  placeholder="Bengaluru"
-                  required
-                />
-              </div>
-              <div className="field-group">
-                <label className="field-label" htmlFor="prop-address">
-                  Property Address
-                </label>
-                <input
-                  id="prop-address"
-                  className="glass-input"
-                  value={address}
-                  onChange={event => setAddress(event.target.value)}
-                  placeholder="Street address"
-                  required
-                />
-              </div>
-              <div className="field-group">
-                <label className="field-label" htmlFor="prop-type">
-                  PG Type
-                </label>
-                <select
-                  id="prop-type"
-                  className="glass-input"
-                  value={pgType}
-                  onChange={event => setPgType(event.target.value as NewPropertyInput['pgType'])}>
-                  <option value="boys">Boys</option>
-                  <option value="girls">Girls</option>
-                  <option value="co_living">Co-living</option>
-                </select>
-              </div>
-            </div>
-            <div className="field-group">
-              <label className="field-label" htmlFor="prop-description">
-                Description
-              </label>
-              <textarea
-                id="prop-description"
-                className="glass-input"
-                value={description}
-                onChange={event => setDescription(event.target.value)}
-                rows={3}
-              />
-            </div>
-            <div className="inline-form-actions">
-              <button type="submit" className="primary-btn action-btn-sm">
-                Save Property
+          <div className="wizard-progress" aria-label="Add property progress">
+            {[1, 2, 3].map(step => (
+              <button
+                type="button"
+                key={step}
+                className={propertyStep === step ? 'active' : ''}
+                onClick={() => setPropertyStep(step)}>
+                <span>{step}</span>
+                {step === 1 ? 'Basic details' : step === 2 ? 'Rules & food' : 'Manager & photos'}
               </button>
+            ))}
+          </div>
+          <form onSubmit={handleCreate} className="auth-form">
+            {propertyStep === 1 ? (
+              <div className="inline-form-grid">
+                <div className="field-group">
+                  <label className="field-label" htmlFor="prop-name">Property Name *</label>
+                  <input id="prop-name" className="glass-input" value={name}
+                    onChange={e => setName(e.target.value)} placeholder="Annapurna Residency" required />
+                </div>
+                <div className="field-group">
+                  <label className="field-label" htmlFor="prop-type">PG Type *</label>
+                  <select id="prop-type" className="glass-input" value={pgType}
+                    onChange={event => setPgType(event.target.value as NewPropertyInput['pgType'])}>
+                    <option value="boys">Boys</option>
+                    <option value="girls">Girls</option>
+                    <option value="co_living">Co-living</option>
+                  </select>
+                </div>
+                <div className="field-group">
+                  <label className="field-label" htmlFor="prop-address">Property Address *</label>
+                  <input id="prop-address" className="glass-input" value={address}
+                    onChange={event => setAddress(event.target.value)} placeholder="Street address" required />
+                </div>
+                <div className="field-group">
+                  <label className="field-label" htmlFor="prop-city">City *</label>
+                  <input id="prop-city" className="glass-input" value={city}
+                    onChange={e => setCity(e.target.value)} placeholder="Bengaluru" required />
+                </div>
+                <div className="field-group">
+                  <label className="field-label" htmlFor="prop-pin">PIN code</label>
+                  <input id="prop-pin" className="glass-input" inputMode="numeric" maxLength={6}
+                    pattern="[0-9]{6}" value={pinCode}
+                    onChange={event => setPinCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="560001" />
+                </div>
+              </div>
+            ) : null}
+            {propertyStep === 2 ? (
+              <div className="inline-form-grid">
+                <div className="field-group">
+                  <label className="field-label" htmlFor="prop-amenities">Amenities</label>
+                  <input id="prop-amenities" className="glass-input" value={amenities}
+                    onChange={event => setAmenities(event.target.value)}
+                    placeholder="Wi-Fi, laundry, CCTV" />
+                </div>
+                <label className="inventory-checkbox">
+                  <input type="checkbox" checked={foodAvailable}
+                    onChange={event => setFoodAvailable(event.target.checked)} />
+                  Food available
+                </label>
+                <div className="field-group">
+                  <label className="field-label" htmlFor="prop-rules">House rules</label>
+                  <textarea id="prop-rules" className="glass-input" rows={3}
+                    value={houseRules} onChange={event => setHouseRules(event.target.value)} />
+                </div>
+                <div className="field-group">
+                  <label className="field-label" htmlFor="prop-notice">Notice period</label>
+                  <input id="prop-notice" className="glass-input" value={noticePeriod}
+                    onChange={event => setNoticePeriod(event.target.value)}
+                    placeholder="30 days" />
+                </div>
+              </div>
+            ) : null}
+            {propertyStep === 3 ? (
+              <div className="inline-form-grid">
+                <div className="field-group">
+                  <label className="field-label" htmlFor="prop-manager">Manager name</label>
+                  <input id="prop-manager" className="glass-input" value={managerName}
+                    onChange={event => setManagerName(event.target.value)} />
+                </div>
+                <div className="field-group">
+                  <label className="field-label" htmlFor="prop-manager-phone">Manager phone</label>
+                  <input id="prop-manager-phone" className="glass-input" inputMode="tel"
+                    pattern="[6-9][0-9]{9}" maxLength={10} value={managerPhone}
+                    onChange={event => setManagerPhone(event.target.value.replace(/\D/g, '').slice(0, 10))}
+                    placeholder="9876500112" />
+                </div>
+                <div className="field-group">
+                  <label className="field-label" htmlFor="prop-description">Description</label>
+                  <textarea id="prop-description" className="glass-input" rows={3}
+                    value={description} onChange={event => setDescription(event.target.value)} />
+                </div>
+                <div className="field-group">
+                  <label className="field-label" htmlFor="prop-photos">Property photos</label>
+                  <input id="prop-photos" className="glass-input" type="file" accept="image/*" multiple />
+                </div>
+              </div>
+            ) : null}
+            <div className="inline-form-actions">
+              {propertyStep > 1 ? (
+                <button type="button" className="glass-pill action-btn-sm"
+                  onClick={() => setPropertyStep(propertyStep - 1)}>Back</button>
+              ) : null}
+              {propertyStep < 3 ? (
+                <button type="button" className="primary-btn action-btn-sm"
+                  disabled={!name.trim() || !address.trim() || (pinCode.length > 0 && pinCode.length !== 6)}
+                  onClick={() => setPropertyStep(propertyStep + 1)}>Continue</button>
+              ) : (
+                <button type="submit" className="primary-btn action-btn-sm"
+                  disabled={!name.trim() || !address.trim() || (pinCode.length > 0 && pinCode.length !== 6)}>
+                  Save Property
+                </button>
+              )}
             </div>
           </form>
         </GlassCard>
       ) : null}
 
-      <DataTable
-        title={capabilities.canArchiveProperties ? 'All PG Properties' : 'My PG Properties'}
-        rows={properties}
-        columns={columns}
-        getRowKey={p => p.id}
-        headerAction={
-          capabilities.canCreateProperty && !showAddForm ? (
+      <GlassCard className="glass-table-wrap">
+        <div className="table-header-row">
+          <h2 className="section-title">{capabilities.canArchiveProperties ? 'All PG Properties' : 'My PG Properties'}</h2>
+          {capabilities.canCreateProperty && !showAddForm ? (
             <button
               type="button"
               className="primary-btn action-btn-sm btn-with-icon"
@@ -340,10 +387,91 @@ export function PropertiesSection({
               <Plus size={13} />
               <span>Add Property</span>
             </button>
-          ) : null
-        }
-        emptyMessage="No PG properties match your search."
-      />
+          ) : null}
+        </div>
+        {properties.length ? (
+          <div className="property-card-grid">
+            {properties.map(property => {
+              const occupancy = property.totalBeds > 0
+                ? Math.round((property.occupiedBeds / property.totalBeds) * 100)
+                : 0;
+              const emptyBeds = Math.max(0, property.totalBeds - property.occupiedBeds);
+              return (
+                <article className="property-work-card" key={property.id}>
+                  <div className="property-card-cover" aria-hidden="true">
+                    <Building2 size={28} />
+                  </div>
+                  <div className="property-card-body">
+                    <div className="property-card-heading">
+                      <div>
+                        <h3>{property.name}</h3>
+                        <p>{property.address}, {property.city}</p>
+                      </div>
+                      <StatusChip
+                        status={property.status === 'active' ? 'paid' : 'dueSoon'}
+                        label={property.status === 'active' ? 'Active' : 'Archived'}
+                      />
+                    </div>
+                    <div className="property-card-meta">
+                      <span>{property.pgType.replace('_', ' ')}</span>
+                      <span>{property.totalBeds} beds</span>
+                      <span>{emptyBeds} empty</span>
+                    </div>
+                    <div className="property-occupancy">
+                      <div><span>Occupancy</span><strong>{occupancy}%</strong></div>
+                      <div className="property-occupancy-track">
+                        <span style={{ width: `${occupancy}%` }} />
+                      </div>
+                    </div>
+                    {capabilities.canCreateProperty || capabilities.canArchiveProperties ? (
+                      <div className="property-card-actions">
+                        {capabilities.canCreateProperty ? (
+                          <button
+                            type="button"
+                            className="glass-pill action-btn-sm"
+                            onClick={() => {
+                              setShowAddForm(false);
+                              setEditing(property);
+                            }}>
+                            Edit
+                          </button>
+                        ) : null}
+                        {capabilities.canArchiveProperties ? (
+                          <button
+                            type="button"
+                            className={property.status === 'active' ? 'danger-btn action-btn-sm' : 'glass-pill action-btn-sm'}
+                            onClick={() => {
+                              if (property.status === 'active') {
+                                if (property.occupiedBeds > 0) {
+                                  window.alert(`Cannot deactivate ${property.name}: ${property.occupiedBeds} active tenant beds are still occupied.`);
+                                  return;
+                                }
+                                if (!window.confirm(`Deactivate ${property.name}?`)) return;
+                              }
+                              void onToggleArchive(property.id);
+                            }}>
+                            {property.status === 'active' ? 'Deactivate' : 'Reactivate'}
+                          </button>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="empty-state-card">
+            <h3>No properties yet</h3>
+            <p>Add your first property to start managing buildings and tenants.</p>
+            {capabilities.canCreateProperty ? (
+              <button type="button" className="primary-btn action-btn-sm" onClick={() => setShowAddForm(true)}>
+                Add your first property
+              </button>
+            ) : null}
+          </div>
+        )}
+      </GlassCard>
     </>
   );
 }

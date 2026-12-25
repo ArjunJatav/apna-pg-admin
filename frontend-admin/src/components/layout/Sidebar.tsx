@@ -36,6 +36,16 @@ const NAV_ITEMS: readonly NavItem[] = [
   { id: 'complaints', label: 'Complaints & WhatsApp', icon: MessageSquareWarning },
 ];
 
+const SUPER_ADMIN_NAV_LABELS: Partial<Record<AdminSection, string>> = {
+  properties: 'All PG Properties',
+  inventory: 'PG Buildings & Beds',
+  owners: 'Owners & Plans',
+  tenants: 'All Tenants',
+  billing: 'All PG Billing',
+  expenses: 'All PG Expenses',
+  complaints: 'All PG Complaints',
+};
+
 interface SidebarProps {
   activeSection: AdminSection;
   onSelectSection: (section: AdminSection) => void;
@@ -92,7 +102,9 @@ export function Sidebar({
                 <span className="nav-item-icon" aria-hidden="true">
                   <Icon size={17} />
                 </span>
-                <span className="nav-item-label">{item.label}</span>
+                <span className="nav-item-label">
+                  {role === 'super_admin' ? SUPER_ADMIN_NAV_LABELS[item.id] ?? item.label : item.label}
+                </span>
               </button>
             );
           })}

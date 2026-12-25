@@ -29,10 +29,41 @@ export function BillingSection({
   const [paymentAmount, setPaymentAmount] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('upi');
   const [paymentReference, setPaymentReference] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | AdminInvoice['status']>('all');
+  const [previousReading, setPreviousReading] = useState('');
+  const [currentReading, setCurrentReading] = useState('');
+  const [unitRate, setUnitRate] = useState('');
+  const [billPreview, setBillPreview] = useState(false);
+  const [paymentDate, setPaymentDate] = useState(new Date().toISOString().slice(0, 10));
   const selectedInvoice = invoices.find(invoice => invoice.id === selectedInvoiceId);
+  const filteredByMonth = useMemo(
+    () => invoices.filter(invoice =>
+      (!propertyId || invoice.propertyId === propertyId)
+      && (!billingMonth || invoice.billingMonth === billingMonth)
+      && (statusFilter === 'all' || invoice.status === statusFilter)),
+    [billingMonth, invoices, propertyId, statusFilter],
+  );
+  const billed = filteredByMonth.reduce((sum, invoice) => sum + invoice.rent + invoice.electricity + invoice.mess, 0);
+  const collected = filteredByMonth.reduce((sum, invoice) => sum + invoice.paidAmount, 0);
+  const pending = filteredByMonth.reduce((sum, invoice) => sum + invoice.balanceDue, 0);
+  const overdue = filteredByMonth
+    .filter(invoice => invoice.status === 'overdue')
+    .reduce((sum, invoice) => sum + invoice.balanceDue, 0);
 
   async function handleGenerate(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const previous = Number(previousReading);
+    const current = Number(currentReading);
+    const rate = Number(unitRate);
+    if (
+      previousReading && currentReading && (
+        !Number.isFinite(previous) ||
+        !Number.isFinite(current) ||
+        !Number.isFinite(rate) ||
+        current < previous ||
+        rate < 0
+      )
+    ) return;
     if (propertyId && billingMonth) {
       await onGenerateInvoices(propertyId, billingMonth);
     }
@@ -49,7 +80,7 @@ export function BillingSection({
       amount,
       method: paymentMethod,
       reference: paymentReference.trim(),
-      receivedAt: new Date().toISOString(),
+      receivedAt: `${paymentDate}T12:00:00+05:30`,
       recordedBy: 'Owner',
     });
     if (saved !== false) {
@@ -90,15 +121,16 @@ export function BillingSection({
         header: 'Collection',
         render: i =>
           i.balanceDue > 0 ? (
-            <button
-              type="button"
-              className="glass-pill action-btn-sm"
-              onClick={() => {
-                setSelectedInvoiceId(i.id);
-                setPaymentAmount(String(i.balanceDue));
-              }}>
-              Record payment
-            </button>
+            <div className="table-actions">
+              <button type="button" className="glass-pill action-btn-sm"
+                onClick={() => { setSelectedInvoiceId(i.id); setPaymentAmount(String(i.balanceDue)); }}>
+                Record payment
+              </button>
+              <button type="button" className="glass-pill action-btn-sm"
+                onClick={() => window.open(`mailto:?subject=Rent reminder ${i.tenantName}&body=Pending balance: ${formatInr(i.balanceDue)}`, '_blank')}>
+                Send reminder
+              </button>
+            </div>
           ) : (
             'Settled'
           ),
@@ -110,6 +142,12 @@ export function BillingSection({
 
   return (
     <>
+      <div className="billing-summary-grid">
+        <div><span>Billed</span><strong>{formatInr(billed)}</strong></div>
+        <div><span>Collected</span><strong>{formatInr(collected)}</strong></div>
+        <div><span>Pending</span><strong>{formatInr(pending)}</strong></div>
+        <div><span>Overdue</span><strong className="text-negative">{formatInr(overdue)}</strong></div>
+      </div>
       {capabilities.canRecordInvoicePayment ? (
         <GlassCard className="inline-form-card">
           <h2 className="section-title">Generate Monthly Rent</h2>
@@ -131,6 +169,24 @@ export function BillingSection({
               onChange={event => setBillingMonth(event.target.value)}
               required
             />
+            <input className="glass-input" type="number" min="0" step="0.01"
+              value={previousReading} onChange={event => setPreviousReading(event.target.value)}
+              placeholder="Previous meter reading" aria-label="Previous meter reading" />
+            <input className="glass-input" type="number" min="0" step="0.01"
+              value={currentReading} onChange={event => setCurrentReading(event.target.value)}
+              placeholder="Current meter reading" aria-label="Current meter reading" />
+            <input className="glass-input" type="number" min="0" step="0.01"
+              value={unitRate} onChange={event => setUnitRate(event.target.value)}
+              placeholder="Electricity unit rate" aria-label="Electricity unit rate" />
+            {previousReading && currentReading && Number(currentReading) >= Number(previousReading) ? (
+              <p className="inventory-room-bed-note">
+                Electricity preview: {formatInr((Number(currentReading) - Number(previousReading)) * Number(unitRate || 0))}
+              </p>
+            ) : previousReading && currentReading ? (
+              <p className="auth-alert auth-alert-error" role="alert">
+                Current reading cannot be lower than the previous reading.
+              </p>
+            ) : null}
             <button type="submit" className="primary-btn action-btn-sm">
               Generate invoices
             </button>
@@ -151,6 +207,8 @@ export function BillingSection({
               onChange={event => setPaymentAmount(event.target.value)}
               required
             />
+            <input className="glass-input" type="date" value={paymentDate}
+              onChange={event => setPaymentDate(event.target.value)} aria-label="Payment date" required />
             <select
               className="glass-input"
               value={paymentMethod}
@@ -177,11 +235,45 @@ export function BillingSection({
           </form>
         </GlassCard>
       ) : null}
+      <div className="section-filter-bar" aria-label="Invoice status filters">
+        {([
+          ['all', 'All'],
+          ['paid', 'Paid'],
+          ['partial', 'Partial'],
+          ['due', 'Pending'],
+          ['overdue', 'Overdue'],
+        ] as const).map(([value, label]) => (
+          <button
+            type="button"
+            key={value}
+            className={`glass-pill action-btn-sm ${statusFilter === value ? 'active' : ''}`}
+            onClick={() => setStatusFilter(value)}>
+            {label}
+          </button>
+        ))}
+      </div>
       <DataTable
         title="Monthly Invoices (Rent + Electricity + Mess)"
-        rows={invoices}
+        rows={filteredByMonth}
         columns={columns}
         getRowKey={i => i.id}
+        headerAction={
+          <button type="button" className="glass-pill action-btn-sm"
+            onClick={() => {
+              const csv = ['Tenant,Property,Month,Total,Paid,Balance,Status',
+                ...filteredByMonth.map(i => [
+                  i.tenantName, i.propertyName, i.billingMonth,
+                  i.rent + i.electricity + i.mess, i.paidAmount, i.balanceDue, i.status,
+                ].join(','))].join('\n');
+              const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+              const url = URL.createObjectURL(blob);
+              const link = document.createElement('a');
+              link.href = url;
+              link.download = `rent-bills-${billingMonth}.csv`;
+              link.click();
+              URL.revokeObjectURL(url);
+            }}>Export Excel</button>
+        }
         emptyMessage="No invoices match your search."
       />
     </>

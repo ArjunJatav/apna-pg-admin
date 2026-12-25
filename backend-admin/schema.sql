@@ -81,6 +81,17 @@ create table if not exists public.apna_complaints (
   updated_at timestamptz not null default now()
 );
 
+alter table public.apna_complaints
+  add column if not exists priority text not null default 'normal',
+  add column if not exists assigned_staff text not null default '',
+  add column if not exists photo_paths text[] not null default '{}',
+  add column if not exists resolution_note text not null default '';
+
+alter table public.apna_complaints
+  drop constraint if exists apna_complaints_priority_check,
+  add constraint apna_complaints_priority_check
+    check (priority in ('low', 'normal', 'high', 'urgent'));
+
 create table if not exists public.apna_whatsapp_logs (
   id uuid primary key default gen_random_uuid(),
   property_id uuid not null references public.apna_properties (id) on delete restrict,
@@ -90,6 +101,25 @@ create table if not exists public.apna_whatsapp_logs (
   created_at timestamptz not null default now()
 );
 
+create table if not exists public.apna_complaint_history (
+  id uuid primary key default gen_random_uuid(),
+  complaint_id uuid not null references public.apna_complaints (id) on delete cascade,
+  property_id uuid not null references public.apna_properties (id) on delete cascade,
+  from_status text,
+  to_status text not null check (to_status in ('open', 'in_progress', 'resolved')),
+  note text not null default '',
+  changed_by uuid references public.apna_profiles (id) on delete set null,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists apna_complaint_history_complaint_created_idx
+  on public.apna_complaint_history (complaint_id, created_at);
+
+alter table public.apna_whatsapp_logs
+  drop constraint if exists apna_whatsapp_logs_status_check,
+  add constraint apna_whatsapp_logs_status_check
+    check (status in ('delivered', 'read', 'sent', 'failed'));
+
 alter table public.apna_properties
   add column if not exists address text not null default '',
   add column if not exists description text not null default '',
@@ -98,8 +128,22 @@ alter table public.apna_properties
   add column if not exists check_in_time time not null default '12:00',
   add column if not exists check_out_time time not null default '11:00',
   add column if not exists amenities text[] not null default '{}',
+  add column if not exists pin_code text not null default '',
+  add column if not exists food_available boolean not null default false,
+  add column if not exists notice_period_days integer,
+  add column if not exists manager_name text not null default '',
+  add column if not exists manager_phone text not null default '',
+  add column if not exists photo_paths text[] not null default '{}',
   add column if not exists latitude numeric(9, 6),
   add column if not exists longitude numeric(9, 6);
+
+alter table public.apna_properties
+  drop constraint if exists apna_properties_pin_code_check,
+  drop constraint if exists apna_properties_notice_period_days_check,
+  add constraint apna_properties_pin_code_check
+    check (pin_code = '' or pin_code ~ '^[0-9]{6}$'),
+  add constraint apna_properties_notice_period_days_check
+    check (notice_period_days is null or notice_period_days >= 0);
 
 alter table public.apna_properties
   drop constraint if exists apna_properties_total_beds_check;
@@ -111,13 +155,50 @@ alter table public.apna_tenants
   add column if not exists bed_id uuid,
   add column if not exists status text not null default 'active',
   add column if not exists check_in_date date not null default current_date,
-  add column if not exists check_out_date date;
+  add column if not exists check_out_date date,
+  add column if not exists email text not null default '',
+  add column if not exists gender text not null default '',
+  add column if not exists work_or_college text not null default '',
+  add column if not exists permanent_address text not null default '',
+  add column if not exists emergency_contact text not null default '',
+  add column if not exists deposit_amount numeric(12, 2) not null default 0,
+  add column if not exists rent_due_day integer not null default 5,
+  add column if not exists document_paths text[] not null default '{}',
+  add column if not exists document_consent_at timestamptz,
+  add column if not exists kyc_rejection_reason text not null default '',
+  add column if not exists notice_date date,
+  add column if not exists final_electricity_reading numeric(12, 3),
+  add column if not exists checkout_dues numeric(12, 2) not null default 0,
+  add column if not exists checkout_deductions numeric(12, 2) not null default 0,
+  add column if not exists refund_amount numeric(12, 2) not null default 0,
+  add column if not exists whatsapp_opt_in boolean not null default false,
+  add column if not exists whatsapp_opt_in_at timestamptz;
 
 alter table public.apna_tenants
-  drop constraint if exists apna_tenants_status_check;
+  drop constraint if exists apna_tenants_status_check,
+  drop constraint if exists apna_tenants_deposit_amount_check,
+  drop constraint if exists apna_tenants_due_day_check,
+  drop constraint if exists apna_tenants_checkout_amounts_check;
 alter table public.apna_tenants
   add constraint apna_tenants_status_check
-  check (status in ('upcoming', 'active', 'inactive'));
+    check (status in ('upcoming', 'active', 'inactive')),
+  add constraint apna_tenants_deposit_amount_check check (deposit_amount >= 0),
+  add constraint apna_tenants_due_day_check check (rent_due_day between 1 and 28),
+  add constraint apna_tenants_checkout_amounts_check
+    check (checkout_dues >= 0 and checkout_deductions >= 0 and refund_amount >= 0);
+
+alter table public.apna_invoices
+  add column if not exists water numeric(12, 2) not null default 0,
+  add column if not exists late_fee numeric(12, 2) not null default 0,
+  add column if not exists discount numeric(12, 2) not null default 0,
+  add column if not exists previous_balance numeric(12, 2) not null default 0,
+  add column if not exists electricity_previous_reading numeric(12, 3),
+  add column if not exists electricity_current_reading numeric(12, 3),
+  add column if not exists electricity_unit_rate numeric(12, 4),
+  add column if not exists days_stayed integer,
+  add column if not exists correction_reason text not null default '',
+  add column if not exists cancelled_at timestamptz,
+  add column if not exists cancelled_by uuid references public.apna_profiles (id) on delete set null;
 
 create table if not exists public.apna_buildings (
   id uuid primary key default gen_random_uuid(),
@@ -149,12 +230,25 @@ create table if not exists public.apna_rooms (
   has_ac boolean not null default false,
   monthly_rent numeric(12, 2) not null default 0 check (monthly_rent >= 0),
   amenities text[] not null default '{}',
+  sharing_capacity integer,
+  deposit_amount numeric(12, 2) not null default 0,
   maintenance_status text not null default 'ready'
     check (maintenance_status in ('ready', 'maintenance')),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   unique (floor_id, room_number)
 );
+
+alter table public.apna_rooms
+  add column if not exists sharing_capacity integer,
+  add column if not exists deposit_amount numeric(12, 2) not null default 0;
+
+alter table public.apna_rooms
+  drop constraint if exists apna_rooms_sharing_capacity_check,
+  drop constraint if exists apna_rooms_deposit_amount_check,
+  add constraint apna_rooms_sharing_capacity_check
+    check (sharing_capacity is null or sharing_capacity between 1 and 6),
+  add constraint apna_rooms_deposit_amount_check check (deposit_amount >= 0);
 
 create table if not exists public.apna_beds (
   id uuid primary key default gen_random_uuid(),
@@ -226,11 +320,67 @@ begin
 end;
 $$;
 
+create or replace function public.apna_create_room_with_beds(
+  p_floor_id uuid,
+  p_room_number text,
+  p_room_type text,
+  p_bathroom_type text,
+  p_has_ac boolean,
+  p_monthly_rent numeric,
+  p_amenities text[],
+  p_sharing_capacity integer,
+  p_deposit_amount numeric
+)
+returns uuid
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  new_room_id uuid;
+  bed_capacity integer;
+  bed_index integer;
+begin
+  bed_capacity := coalesce(p_sharing_capacity, case p_room_type
+    when 'single' then 1
+    when 'double' then 2
+    when 'triple' then 3
+    when 'four' then 4
+    else null
+  end);
+  if bed_capacity is null or bed_capacity not between 1 and 6 then
+    raise exception 'Room sharing capacity must be between 1 and 6.';
+  end if;
+  if p_deposit_amount < 0 then
+    raise exception 'Room deposit cannot be negative.';
+  end if;
+
+  insert into public.apna_rooms (
+    floor_id, room_number, room_type, bathroom_type, has_ac,
+    monthly_rent, amenities, sharing_capacity, deposit_amount
+  )
+  values (
+    p_floor_id, p_room_number, p_room_type, p_bathroom_type, p_has_ac,
+    p_monthly_rent, p_amenities, bed_capacity, p_deposit_amount
+  )
+  returning id into new_room_id;
+
+  for bed_index in 1..bed_capacity loop
+    insert into public.apna_beds (room_id, bed_number, monthly_rent)
+    values (new_room_id, bed_index::text, p_monthly_rent);
+  end loop;
+
+  return new_room_id;
+end;
+$$;
+
 create table if not exists public.apna_expenses (
   id uuid primary key default gen_random_uuid(),
   property_id uuid not null references public.apna_properties (id) on delete restrict,
   category text not null,
   description text not null default '',
+  payment_mode text not null default '',
+  vendor text not null default '',
+  receipt_path text not null default '',
   amount numeric(12, 2) not null check (amount > 0),
   expense_date date not null default current_date,
   status text not null default 'active',
@@ -242,7 +392,10 @@ create table if not exists public.apna_expenses (
 alter table public.apna_expenses
   add column if not exists status text not null default 'active',
   add column if not exists voided_at timestamptz,
-  add column if not exists voided_by uuid references public.apna_profiles (id) on delete restrict;
+  add column if not exists voided_by uuid references public.apna_profiles (id) on delete restrict,
+  add column if not exists payment_mode text not null default '',
+  add column if not exists vendor text not null default '',
+  add column if not exists receipt_path text not null default '';
 
 alter table public.apna_expenses
   drop constraint if exists apna_expenses_status_check,
@@ -413,6 +566,37 @@ begin
 end;
 $$;
 
+create or replace function public.apna_record_complaint_history()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if tg_op = 'INSERT' then
+    insert into public.apna_complaint_history (
+      complaint_id, property_id, from_status, to_status, note, changed_by
+    )
+    values (
+      new.id, new.property_id, null, new.status, '', auth.uid()
+    );
+  elsif new.status is distinct from old.status then
+    insert into public.apna_complaint_history (
+      complaint_id, property_id, from_status, to_status, note, changed_by
+    )
+    values (
+      new.id,
+      new.property_id,
+      old.status,
+      new.status,
+      case when new.status = 'resolved' then new.resolution_note else '' end,
+      auth.uid()
+    );
+  end if;
+  return new;
+end;
+$$;
+
 create or replace function public.apna_guard_profile_update()
 returns trigger
 language plpgsql
@@ -440,12 +624,22 @@ language plpgsql
 security definer
 set search_path = public, pg_temp
 as $$
+declare
+  active_tenant_count integer;
 begin
   if auth.uid() is not null
     and not public.apna_is_super_admin()
     and new.status is distinct from old.status
   then
     raise exception 'Only a Super Admin can archive or restore a property.';
+  end if;
+  if old.status = 'active' and new.status = 'archived' then
+    select count(*) into active_tenant_count
+    from public.apna_tenants
+    where property_id = old.id and status = 'active';
+    if active_tenant_count > 0 then
+      raise exception 'This property has % active tenants and cannot be deactivated.', active_tenant_count;
+    end if;
   end if;
   return new;
 end;
@@ -655,18 +849,17 @@ begin
     excluded_bed_id := old.id;
   end if;
 
-  select room_type into room_sharing
-  from public.apna_rooms
-  where id = new.room_id
-  for update;
-
-  room_capacity := case room_sharing
+  select coalesce(sharing_capacity, case room_type
     when 'single' then 1
     when 'double' then 2
     when 'triple' then 3
     when 'four' then 4
     else null
-  end;
+  end), room_type
+    into room_capacity, room_sharing
+  from public.apna_rooms
+  where id = new.room_id
+  for update;
   if room_capacity is null then
     raise exception 'The selected room does not exist or has an invalid sharing type.';
   end if;
@@ -691,14 +884,14 @@ declare
   room_capacity integer;
   existing_beds integer;
 begin
-  room_capacity := case new.room_type
+  room_capacity := coalesce(new.sharing_capacity, case new.room_type
     when 'single' then 1
     when 'double' then 2
     when 'triple' then 3
     when 'four' then 4
     else null
-  end;
-  if room_capacity is null then
+  end);
+  if room_capacity is null or room_capacity not between 1 and 6 then
     raise exception 'The room sharing type is invalid.';
   end if;
 
@@ -707,6 +900,38 @@ begin
   where room_id = new.id;
   if existing_beds > room_capacity then
     raise exception 'Room sharing cannot be lower than its current bed count.';
+  end if;
+  return new;
+end;
+$$;
+
+create or replace function public.apna_validate_room_number_per_building()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  target_building_id uuid;
+begin
+  select building_id into target_building_id
+  from public.apna_floors
+  where id = new.floor_id;
+  if target_building_id is null then
+    raise exception 'The selected floor does not exist.';
+  end if;
+
+  perform pg_advisory_xact_lock(
+    hashtextextended(target_building_id::text || ':' || lower(trim(new.room_number)), 0)
+  );
+  if exists (
+    select 1
+    from public.apna_rooms room
+    join public.apna_floors floor on floor.id = room.floor_id
+    where floor.building_id = target_building_id
+      and lower(trim(room.room_number)) = lower(trim(new.room_number))
+      and room.id is distinct from new.id
+  ) then
+    raise exception 'Room number % already exists in this building.', new.room_number;
   end if;
   return new;
 end;
@@ -860,6 +1085,11 @@ create trigger apna_complaints_touch_updated_at
 before update on public.apna_complaints
 for each row execute function public.apna_touch_updated_at();
 
+drop trigger if exists apna_complaints_record_history on public.apna_complaints;
+create trigger apna_complaints_record_history
+after insert or update of status on public.apna_complaints
+for each row execute function public.apna_record_complaint_history();
+
 drop trigger if exists apna_invoices_touch_updated_at on public.apna_invoices;
 create trigger apna_invoices_touch_updated_at
 before update on public.apna_invoices
@@ -882,8 +1112,13 @@ for each row execute function public.apna_touch_updated_at();
 
 drop trigger if exists apna_rooms_validate_sharing_capacity on public.apna_rooms;
 create trigger apna_rooms_validate_sharing_capacity
-before update of room_type on public.apna_rooms
+before update of room_type, sharing_capacity on public.apna_rooms
 for each row execute function public.apna_validate_room_sharing_capacity();
+
+drop trigger if exists apna_rooms_unique_building_room_number on public.apna_rooms;
+create trigger apna_rooms_unique_building_room_number
+before insert or update of floor_id, room_number on public.apna_rooms
+for each row execute function public.apna_validate_room_number_per_building();
 
 drop trigger if exists apna_beds_touch_updated_at on public.apna_beds;
 create trigger apna_beds_touch_updated_at
@@ -930,6 +1165,7 @@ alter table public.apna_properties enable row level security;
 alter table public.apna_tenants enable row level security;
 alter table public.apna_invoices enable row level security;
 alter table public.apna_complaints enable row level security;
+alter table public.apna_complaint_history enable row level security;
 alter table public.apna_whatsapp_logs enable row level security;
 alter table public.apna_buildings enable row level security;
 alter table public.apna_floors enable row level security;
@@ -1030,6 +1266,11 @@ for update to authenticated
 using (public.apna_can_access_property(property_id))
 with check (public.apna_can_access_property(property_id));
 
+drop policy if exists apna_complaint_history_select on public.apna_complaint_history;
+create policy apna_complaint_history_select on public.apna_complaint_history
+for select to authenticated
+using (public.apna_can_access_property(property_id));
+
 drop policy if exists apna_whatsapp_logs_select on public.apna_whatsapp_logs;
 create policy apna_whatsapp_logs_select on public.apna_whatsapp_logs
 for select to authenticated
@@ -1099,19 +1340,27 @@ grant update (full_name, organization, phone, plan, subscription_status)
 grant select, insert, delete on public.apna_properties to authenticated;
 grant update (
   name, city, address, description, pg_type, rules, check_in_time, check_out_time,
-  amenities, latitude, longitude, total_beds, occupied_beds, monthly_revenue, status
+  amenities, pin_code, food_available, notice_period_days, manager_name, manager_phone,
+  photo_paths, latitude, longitude, total_beds, occupied_beds, monthly_revenue, status
 )
   on public.apna_properties to authenticated;
 grant select, insert, delete on public.apna_tenants to authenticated;
 grant update (
   name, phone, bed_id, room_bed, monthly_rent, status, check_in_date,
-  check_out_date, kyc_status, id_masked
+  check_out_date, kyc_status, kyc_rejection_reason, id_masked, email, gender,
+  work_or_college, permanent_address, emergency_contact, deposit_amount, rent_due_day,
+  document_paths, document_consent_at, notice_date, final_electricity_reading,
+  checkout_dues, checkout_deductions, refund_amount, whatsapp_opt_in, whatsapp_opt_in_at
 ) on public.apna_tenants to authenticated;
 grant select on public.apna_invoices to authenticated;
-grant insert, update (paid_amount, balance_due, status)
+grant insert, update (
+  paid_amount, balance_due, status, water, late_fee, discount, previous_balance,
+  electricity_previous_reading, electricity_current_reading, electricity_unit_rate,
+  days_stayed, correction_reason, cancelled_at, cancelled_by
+)
   on public.apna_invoices to authenticated;
-grant select, insert on public.apna_complaints to authenticated;
-grant update (status) on public.apna_complaints to authenticated;
+grant select, insert, update on public.apna_complaints to authenticated;
+grant select on public.apna_complaint_history to authenticated;
 grant select, insert on public.apna_whatsapp_logs to authenticated;
 grant select, insert, update, delete on public.apna_buildings to authenticated;
 grant select, insert, update, delete on public.apna_floors to authenticated;
@@ -1119,6 +1368,8 @@ grant select, insert, update, delete on public.apna_rooms to authenticated;
 grant select, insert, update, delete on public.apna_beds to authenticated;
 revoke all on function public.apna_create_room_with_beds(uuid, text, text, text, boolean, numeric, text[]) from public;
 grant execute on function public.apna_create_room_with_beds(uuid, text, text, text, boolean, numeric, text[]) to authenticated;
+revoke all on function public.apna_create_room_with_beds(uuid, text, text, text, boolean, numeric, text[], integer, numeric) from public;
+grant execute on function public.apna_create_room_with_beds(uuid, text, text, text, boolean, numeric, text[], integer, numeric) to authenticated;
 grant select, insert, update on public.apna_expenses to authenticated;
 revoke delete on public.apna_expenses from authenticated;
 grant select, insert on public.apna_payments to authenticated;
@@ -1139,6 +1390,7 @@ begin
       'apna_invoices',
       'apna_payments',
       'apna_complaints',
+      'apna_complaint_history',
       'apna_whatsapp_logs',
       'apna_expenses'
     ] loop

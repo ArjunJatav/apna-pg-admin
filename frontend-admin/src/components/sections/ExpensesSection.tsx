@@ -11,10 +11,12 @@ import { formatInr } from '@/lib/formatters';
 import type { AdminExpense, AdminProperty } from '@/types/admin';
 
 const EXPENSE_CATEGORIES = [
+  'Lease',
   'Electricity',
   'Water',
   'Groceries',
-  'Staff salary',
+  'Salary',
+  'Food',
   'Maintenance',
   'Internet',
   'Cleaning',
@@ -48,6 +50,12 @@ export function ExpensesSection({
   const [amount, setAmount] = useState('');
   const [expenseDate, setExpenseDate] = useState(new Date().toISOString().slice(0, 10));
   const [voidConfirmationId, setVoidConfirmationId] = useState('');
+  const [monthFilter, setMonthFilter] = useState(new Date().toISOString().slice(0, 7));
+  const [categoryFilter, setCategoryFilter] = useState('All');
+  const [recurring, setRecurring] = useState(false);
+  const [recurringConfirmed, setRecurringConfirmed] = useState(false);
+  const [paymentMode, setPaymentMode] = useState('Cash');
+  const [vendor, setVendor] = useState('');
 
   function resetForm() {
     setFormOpen(false);
@@ -61,6 +69,10 @@ export function ExpensesSection({
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (recurring && !recurringConfirmed) {
+      if (!window.confirm('Add this as a recurring monthly expense?')) return;
+      setRecurringConfirmed(true);
+    }
     const parsedAmount = Number(amount);
     if (!propertyId || !category || !Number.isFinite(parsedAmount) || parsedAmount <= 0) {
       return;
@@ -95,6 +107,14 @@ export function ExpensesSection({
   }
 
   const propertyNameById = new Map(properties.map(property => [property.id, property.name]));
+  const activeExpenses = expenses.filter(expense =>
+    expense.status === 'active'
+    && expense.expenseDate.startsWith(monthFilter)
+    && (categoryFilter === 'All' || expense.category === categoryFilter));
+  const expenseTotal = activeExpenses.reduce((sum, expense) => sum + expense.amount, 0);
+  const filteredExpenses = expenses.filter(expense =>
+    expense.expenseDate.startsWith(monthFilter)
+    && (categoryFilter === 'All' || expense.category === categoryFilter));
   const columns: Array<TableColumn<AdminExpense>> = [
     {
       key: 'property',
@@ -178,6 +198,29 @@ export function ExpensesSection({
 
   return (
     <>
+      <div className="billing-summary-grid expense-summary-grid">
+        <div><span>Expenses</span><strong>{formatInr(expenseTotal)}</strong></div>
+        <div><span>Categories</span><strong>{new Set(activeExpenses.map(expense => expense.category)).size}</strong></div>
+      </div>
+      <div className="section-filter-bar" aria-label="Expense filters">
+        <input
+          className="glass-input"
+          type="month"
+          aria-label="Expense month"
+          value={monthFilter}
+          onChange={event => setMonthFilter(event.target.value)}
+        />
+        <select
+          className="glass-input"
+          aria-label="Expense category"
+          value={categoryFilter}
+          onChange={event => setCategoryFilter(event.target.value)}>
+          <option value="All">All categories</option>
+          {[...new Set([...EXPENSE_CATEGORIES, ...expenses.map(expense => expense.category)])].map(item => (
+            <option key={item} value={item}>{item}</option>
+          ))}
+        </select>
+      </div>
       {formOpen && capabilities.canManageExpenses ? (
         <GlassCard className="inline-form-card">
           <div className="table-header-row">
@@ -242,6 +285,32 @@ export function ExpensesSection({
                   required
                 />
               </div>
+              <div className="field-group">
+                <label className="field-label" htmlFor="expense-payment">Payment mode</label>
+                <select id="expense-payment" className="glass-input" value={paymentMode}
+                  onChange={event => setPaymentMode(event.target.value)}>
+                  <option value="Cash">Cash</option>
+                  <option value="UPI">UPI</option>
+                  <option value="Bank">Bank</option>
+                </select>
+              </div>
+              <div className="field-group">
+                <label className="field-label" htmlFor="expense-vendor">Vendor</label>
+                <input id="expense-vendor" className="glass-input" value={vendor}
+                  onChange={event => setVendor(event.target.value)} />
+              </div>
+              <label className="inventory-checkbox">
+                <input type="checkbox" checked={recurring}
+                  onChange={event => {
+                    setRecurring(event.target.checked);
+                    setRecurringConfirmed(false);
+                  }} />
+                Recurring monthly
+              </label>
+              <div className="field-group">
+                <label className="field-label" htmlFor="expense-photo">Bill photo</label>
+                <input id="expense-photo" type="file" className="glass-input" accept="image/*,.pdf" />
+              </div>
             </div>
             <div className="field-group">
               <label className="field-label" htmlFor="expense-description">Description</label>
@@ -262,23 +331,92 @@ export function ExpensesSection({
           </form>
         </GlassCard>
       ) : null}
+      <GlassCard className="overview-section-card">
+        <div className="table-header-row">
+          <h2 className="section-title">Expense breakdown</h2>
+          <span className="cell-muted">Selected month</span>
+        </div>
+        <div className="overview-secondary-grid">
+          {[...new Set(filteredExpenses.map(expense => expense.category))].map(item => (
+            <div key={item}>
+              <span>{item}</span>
+              <strong>{formatInr(filteredExpenses
+                .filter(expense => expense.category === item)
+                .reduce((sum, expense) => sum + expense.amount, 0))}</strong>
+            </div>
+          ))}
+        </div>
+        {filteredExpenses.length === 0 ? (
+          <p className="cell-muted">No expenses to chart for this month.</p>
+        ) : null}
+      </GlassCard>
+      <GlassCard className="overview-section-card">
+        <h2 className="section-title">6 month expense trend</h2>
+        <div className="overview-chart" role="img" aria-label="Six month expense trend">
+          {Array.from({ length: 6 }, (_, index) => {
+            const date = new Date();
+            date.setMonth(date.getMonth() - (5 - index));
+            const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+            const total = expenses
+              .filter(expense => expense.status === 'active' && expense.expenseDate.startsWith(key))
+              .reduce((sum, expense) => sum + expense.amount, 0);
+            const max = Math.max(1, ...Array.from({ length: 6 }, (_, monthIndex) => {
+              const monthDate = new Date();
+              monthDate.setMonth(monthDate.getMonth() - (5 - monthIndex));
+              const monthKey = `${monthDate.getFullYear()}-${String(monthDate.getMonth() + 1).padStart(2, '0')}`;
+              return expenses
+                .filter(expense => expense.status === 'active' && expense.expenseDate.startsWith(monthKey))
+                .reduce((sum, expense) => sum + expense.amount, 0);
+            }));
+            return (
+              <div className="overview-chart-column" key={key}>
+                <div className="overview-chart-bars">
+                  <span className="overview-chart-bar expense"
+                    style={{ height: `${(total / max) * 100}%` }} title={formatInr(total)} />
+                </div>
+                <span>{date.toLocaleDateString('en-IN', { month: 'short', timeZone: 'Asia/Kolkata' })}</span>
+              </div>
+            );
+          })}
+        </div>
+      </GlassCard>
       <DataTable
         title="Property Expenses"
-        rows={expenses}
+        rows={filteredExpenses}
         columns={columns}
         getRowKey={expense => expense.id}
         headerAction={
           capabilities.canManageExpenses && !formOpen ? (
-            <button
-              type="button"
-              className="primary-btn action-btn-sm btn-with-icon"
-              onClick={() => {
-                resetForm();
-                setFormOpen(true);
-              }}>
-              <Plus size={13} />
-              <span>Record expense</span>
-            </button>
+            <div className="table-actions">
+              <button type="button" className="glass-pill action-btn-sm"
+                onClick={() => {
+                  const csv = ['Date,Property,Category,Amount,Status',
+                    ...filteredExpenses.map(expense => [
+                      expense.expenseDate,
+                      propertyNameById.get(expense.propertyId) ?? 'Property',
+                      expense.category,
+                      expense.amount,
+                      expense.status,
+                    ].join(','))].join('\n');
+                  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+                  const url = URL.createObjectURL(blob);
+                  const link = document.createElement('a');
+                  link.href = url;
+                  link.download = `expenses-${monthFilter}.csv`;
+                  link.click();
+                  URL.revokeObjectURL(url);
+                }}>Export Excel</button>
+              <button
+                type="button"
+                className="primary-btn action-btn-sm btn-with-icon"
+                onClick={() => {
+                  resetForm();
+                  setFormOpen(true);
+                }}>
+                <Plus size={13} />
+                <span>Record expense</span>
+              </button>
+            </div>
           ) : null
         }
         emptyMessage="No expenses match your search."

@@ -94,6 +94,7 @@ export function AdminConsole(): React.JSX.Element | null {
             metrics={metrics}
             properties={filteredDataset.properties}
             role={activeUser.role}
+            userName={activeUser.fullName}
             dataset={filteredDataset}
             onNavigate={setSection}
           />
