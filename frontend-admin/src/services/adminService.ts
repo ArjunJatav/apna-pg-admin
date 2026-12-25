@@ -668,19 +668,15 @@ export async function updateFloor(payload: UpdateFloorInput): Promise<void> {
 }
 
 export async function createRoom(payload: NewRoomInput): Promise<void> {
-  const { data, error } = await requireSupabase()
-    .from('apna_rooms')
-    .insert({
-      floor_id: payload.floorId,
-      room_number: payload.roomNumber,
-      room_type: payload.roomType,
-      bathroom_type: payload.bathroomType,
-      has_ac: payload.hasAc,
-      monthly_rent: payload.monthlyRent,
-      amenities: payload.amenities,
-    })
-    .select('id')
-    .single();
+  const { data, error } = await requireSupabase().rpc('apna_create_room_with_beds', {
+    p_floor_id: payload.floorId,
+    p_room_number: payload.roomNumber,
+    p_room_type: payload.roomType,
+    p_bathroom_type: payload.bathroomType,
+    p_has_ac: payload.hasAc,
+    p_monthly_rent: payload.monthlyRent,
+    p_amenities: payload.amenities,
+  });
   throwQueryError(error);
   requireWrittenRow(data, 'room');
 }

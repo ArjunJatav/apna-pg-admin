@@ -7,6 +7,8 @@ fixtures are used instead.
 ## Configure the database
 
 1. In the Supabase SQL Editor, run [`schema.sql`](./schema.sql).
+   Re-run this script on an existing installation to enable automatic bed
+   creation when adding a room.
 2. Add the project URL and anon/publishable key to `frontend-admin/.env.local`:
 
    ```text
@@ -37,8 +39,9 @@ Import those rows only after assigning each property to the correct
 
 - Owner-created properties and tenants are saved in Supabase and remain after
   refresh.
-- Owners can create buildings, floors, rooms, and beds; room sharing capacity
-  and bed assignment are enforced in the database.
+- Owners can create buildings and floors; adding a room automatically creates
+  available bed slots for its sharing capacity. Room sharing capacity and bed
+  assignment are enforced in the database.
 - Owners can update property details and existing building, floor, room, and
   unassigned bed records. Hard deletion is not exposed, so occupied beds and
   financial history are not accidentally removed.

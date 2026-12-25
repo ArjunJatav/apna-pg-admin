@@ -14,6 +14,7 @@ import type {
   OwnerPlan,
   TenantStatus,
 } from '@/types/admin';
+import { ROOM_BED_CAPACITY } from '@/domain/inventory';
 
 const OWNER_PLAN_ORDER: readonly OwnerPlan[] = ['free', 'starter', 'pro'];
 
@@ -301,10 +302,32 @@ export function adminReducer(state: AdminState, action: AdminAction): AdminState
         id: `room-${Date.now()}`,
         maintenanceStatus: 'ready',
       };
-      return updateDataset(state, dataset => ({
-        ...dataset,
-        rooms: [created, ...dataset.rooms],
-      }));
+      const beds: AdminBed[] = Array.from(
+        { length: ROOM_BED_CAPACITY[created.roomType] },
+        (_, index) => ({
+          id: `bed-${created.id}-${index + 1}`,
+          roomId: created.id,
+          bedNumber: String(index + 1),
+          monthlyRent: created.monthlyRent,
+          status: 'available',
+        }),
+      );
+      return updateDataset(state, dataset => {
+        const floor = dataset.floors.find(item => item.id === created.floorId);
+        const building = floor
+          ? dataset.buildings.find(item => item.id === floor.buildingId)
+          : undefined;
+        return {
+          ...dataset,
+          rooms: [created, ...dataset.rooms],
+          beds: [...beds, ...dataset.beds],
+          properties: dataset.properties.map(property =>
+            property.id === building?.propertyId
+              ? { ...property, totalBeds: property.totalBeds + beds.length }
+              : property,
+          ),
+        };
+      });
     }
 
     case 'UPDATE_ROOM':

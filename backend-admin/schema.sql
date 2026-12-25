@@ -168,6 +168,64 @@ create table if not exists public.apna_beds (
   unique (room_id, bed_number)
 );
 
+create or replace function public.apna_create_room_with_beds(
+  p_floor_id uuid,
+  p_room_number text,
+  p_room_type text,
+  p_bathroom_type text,
+  p_has_ac boolean,
+  p_monthly_rent numeric,
+  p_amenities text[]
+)
+returns uuid
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  new_room_id uuid;
+  bed_capacity integer;
+  bed_index integer;
+begin
+  bed_capacity := case p_room_type
+    when 'single' then 1
+    when 'double' then 2
+    when 'triple' then 3
+    when 'four' then 4
+    else null
+  end;
+  if bed_capacity is null then
+    raise exception 'Invalid room sharing type.';
+  end if;
+
+  insert into public.apna_rooms (
+    floor_id,
+    room_number,
+    room_type,
+    bathroom_type,
+    has_ac,
+    monthly_rent,
+    amenities
+  )
+  values (
+    p_floor_id,
+    p_room_number,
+    p_room_type,
+    p_bathroom_type,
+    p_has_ac,
+    p_monthly_rent,
+    p_amenities
+  )
+  returning id into new_room_id;
+
+  for bed_index in 1..bed_capacity loop
+    insert into public.apna_beds (room_id, bed_number, monthly_rent)
+    values (new_room_id, bed_index::text, p_monthly_rent);
+  end loop;
+
+  return new_room_id;
+end;
+$$;
+
 create table if not exists public.apna_expenses (
   id uuid primary key default gen_random_uuid(),
   property_id uuid not null references public.apna_properties (id) on delete restrict,
@@ -1059,6 +1117,8 @@ grant select, insert, update, delete on public.apna_buildings to authenticated;
 grant select, insert, update, delete on public.apna_floors to authenticated;
 grant select, insert, update, delete on public.apna_rooms to authenticated;
 grant select, insert, update, delete on public.apna_beds to authenticated;
+revoke all on function public.apna_create_room_with_beds(uuid, text, text, text, boolean, numeric, text[]) from public;
+grant execute on function public.apna_create_room_with_beds(uuid, text, text, text, boolean, numeric, text[]) to authenticated;
 grant select, insert, update on public.apna_expenses to authenticated;
 revoke delete on public.apna_expenses from authenticated;
 grant select, insert on public.apna_payments to authenticated;

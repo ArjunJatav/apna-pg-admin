@@ -73,8 +73,9 @@ body,
 
 .app-shell {
   position: relative;
-  min-height: 100vh;
-  overflow-x: hidden;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
 }
 
 .orb {
@@ -245,18 +246,37 @@ body,
   max-width: 1560px;
   margin: 0 auto;
   padding: 24px;
-  min-height: 100vh;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .admin-layout > aside {
   min-width: 0;
+  align-self: start;
+  height: 100%;
 }
 
 @media (max-width: 960px) {
+  .app-shell {
+    height: auto;
+    min-height: 100vh;
+    overflow-x: hidden;
+    overflow-y: visible;
+  }
+
   .admin-layout {
     grid-template-columns: minmax(0, 1fr);
     gap: 16px;
     padding: 16px;
+    height: auto;
+    min-height: 100vh;
+    overflow: visible;
+  }
+
+  .admin-layout > aside {
+    position: static;
+    height: auto;
   }
 }
 
@@ -265,11 +285,9 @@ body,
   display: flex;
   flex-direction: column;
   gap: 18px;
-  height: calc(100vh - 48px);
+  height: 100%;
   min-height: 0;
-  position: sticky;
-  top: 24px;
-  overflow-y: auto;
+  overflow: hidden;
 }
 
 .glass-surface.sidebar {
@@ -520,6 +538,9 @@ body,
   flex-direction: column;
   gap: 20px;
   min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 @media (max-width: 960px) {
@@ -528,6 +549,11 @@ body,
     height: auto;
     min-height: 0;
     gap: 12px;
+    overflow: visible;
+  }
+
+  .main-col {
+    min-height: auto;
     overflow: visible;
   }
 
@@ -1040,6 +1066,233 @@ table.glass-table tr:last-child td {
   gap: 14px;
 }
 
+.section-eyebrow {
+  margin: 0 0 4px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.inventory-layout-card {
+  margin-bottom: 14px;
+  padding: 18px;
+}
+
+.inventory-layout-header,
+.inventory-floor-picker,
+.inventory-room-card-header,
+.inventory-room-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.inventory-layout-summary,
+.inventory-floor-picker,
+.inventory-picker-options,
+.inventory-room-card-header span,
+.inventory-room-card-footer span {
+  display: flex;
+  align-items: center;
+}
+
+.inventory-layout-summary {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.inventory-layout-summary span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 9px;
+  border: 1px solid var(--glass-border);
+  border-radius: 10px;
+  background: var(--glass-fill);
+}
+
+.inventory-floor-picker {
+  margin-top: 14px;
+}
+
+.inventory-picker-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: 70px;
+  flex: 0 0 70px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.inventory-picker-options {
+  min-width: 0;
+  flex: 1;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+.inventory-picker-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 38px;
+  flex: 0 0 auto;
+  border: 1px solid var(--glass-border);
+  border-radius: 11px;
+  background: var(--glass-fill);
+  color: var(--text-primary);
+  padding: 7px 11px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.inventory-picker-chip span {
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.inventory-picker-chip.active {
+  border-color: rgba(99, 102, 241, 0.72);
+  background: rgba(99, 102, 241, 0.12);
+  color: var(--text-primary);
+}
+
+.inventory-room-map {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.inventory-room-card {
+  min-width: 0;
+  border: 1px solid var(--glass-border);
+  border-radius: 16px;
+  background: var(--glass-fill);
+  color: var(--text-primary);
+  padding: 14px;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition: transform 150ms ease, border-color 150ms ease;
+}
+
+.inventory-room-card:hover {
+  transform: translateY(-2px);
+}
+
+.inventory-room-card.active {
+  border-color: rgba(99, 102, 241, 0.72);
+  box-shadow: 0 10px 30px rgba(99, 102, 241, 0.08);
+}
+
+.inventory-room-card-header {
+  margin-bottom: 5px;
+  font-size: 14px;
+}
+
+.inventory-room-card-header span {
+  gap: 7px;
+  font-weight: 800;
+}
+
+.inventory-room-card-header strong {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.inventory-room-meta {
+  margin: 0 0 12px;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.inventory-bed-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--bed-columns), minmax(38px, 1fr));
+  gap: 6px;
+}
+
+.inventory-bed {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.inventory-bed-occupied {
+  border-color: rgba(239, 68, 68, 0.24);
+  background: rgba(239, 68, 68, 0.12);
+  color: #ef4444;
+}
+
+.inventory-bed-available {
+  border-color: rgba(34, 197, 94, 0.24);
+  background: rgba(34, 197, 94, 0.12);
+  color: #16a34a;
+}
+
+.inventory-bed-reserved {
+  border-color: rgba(245, 158, 11, 0.24);
+  background: rgba(245, 158, 11, 0.12);
+  color: #d97706;
+}
+
+.inventory-bed-maintenance {
+  border-color: var(--glass-border);
+  background: var(--glass-fill);
+  color: var(--text-secondary);
+}
+
+.inventory-room-card-footer {
+  justify-content: flex-start;
+  margin-top: 11px;
+  color: var(--text-secondary);
+  font-size: 10px;
+}
+
+.inventory-room-card-footer span {
+  gap: 5px;
+}
+
+.inventory-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+}
+
+.inventory-status-dot.occupied {
+  background: #ef4444;
+}
+
+.inventory-status-dot.available {
+  background: #22c55e;
+}
+
+.inventory-empty-map {
+  margin-top: 14px;
+  border: 1px dashed var(--glass-border);
+  border-radius: 14px;
+  color: var(--text-secondary);
+  padding: 24px;
+  text-align: center;
+  font-size: 13px;
+}
+
 .inventory-option {
   width: 100%;
   display: flex;
@@ -1074,6 +1327,13 @@ button.inventory-option {
 .inventory-add-form .glass-input {
   flex: 1 1 130px;
   min-width: 0;
+}
+
+.inventory-room-bed-note {
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 11px;
 }
 
 .inventory-checkbox {

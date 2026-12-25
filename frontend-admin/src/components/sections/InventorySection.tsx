@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { Plus } from 'lucide-react';
+import { BedDouble, Building2, DoorOpen, Layers3, Plus } from 'lucide-react';
 import { GlassCard } from '@/components/ui/GlassCard';
 import type {
   NewBedInput,
@@ -14,6 +14,7 @@ import type {
   UpdateRoomInput,
 } from '@/domain/adminReducer';
 import type { RoleCapabilities } from '@/domain/permissions';
+import { ROOM_BED_CAPACITY } from '@/domain/inventory';
 import { formatInr } from '@/lib/formatters';
 import type { AdminDataset } from '@/types/admin';
 
@@ -29,13 +30,6 @@ interface InventorySectionProps {
   onAddBed: (payload: NewBedInput) => void | Promise<boolean>;
   onUpdateBed: (payload: UpdateBedInput) => void | Promise<boolean>;
 }
-
-const ROOM_CAPACITY: Record<NewRoomInput['roomType'], number> = {
-  single: 1,
-  double: 2,
-  triple: 3,
-  four: 4,
-};
 
 /** Provides owner-scoped building, floor, room and bed inventory controls. */
 export function InventorySection({
@@ -126,6 +120,131 @@ export function InventorySection({
             ))}
           </select>
         </div>
+      </GlassCard>
+
+      <GlassCard className="inventory-layout-card">
+        <div className="inventory-layout-header">
+          <div>
+            <p className="section-eyebrow">Property arrangement</p>
+            <h2 className="section-title">
+              {selectedBuilding?.name ?? 'No building'} / {selectedFloor?.name ?? 'No floor'}
+            </h2>
+          </div>
+          {selectedFloor ? (
+            <div className="inventory-layout-summary" aria-label="Selected floor summary">
+              <span><DoorOpen size={15} /> {floorRooms.length} rooms</span>
+              <span>
+                <BedDouble size={15} /> {roomBeds.length} beds in selected room
+              </span>
+            </div>
+          ) : null}
+        </div>
+
+        {selectedBuilding ? (
+          <div className="inventory-floor-picker">
+            <span className="inventory-picker-label"><Building2 size={15} /> Building</span>
+            <div className="inventory-picker-options">
+              {propertyBuildings.map(building => (
+                <button
+                  type="button"
+                  key={building.id}
+                  className={`inventory-picker-chip ${building.id === selectedBuilding.id ? 'active' : ''}`}
+                  onClick={() => {
+                    setBuildingId(building.id);
+                    setFloorId('');
+                    setRoomId('');
+                    setBuildingEdit(null);
+                    setFloorEdit(null);
+                    setRoomEdit(null);
+                    setBedEdit(null);
+                  }}>
+                  {building.name}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
+        {buildingFloors.length ? (
+          <div className="inventory-floor-picker">
+            <span className="inventory-picker-label"><Layers3 size={15} /> Floor</span>
+            <div className="inventory-picker-options">
+              {buildingFloors.map(floor => (
+                <button
+                  type="button"
+                  key={floor.id}
+                  className={`inventory-picker-chip ${floor.id === selectedFloor?.id ? 'active' : ''}`}
+                  onClick={() => {
+                    setFloorId(floor.id);
+                    setRoomId('');
+                    setFloorEdit(null);
+                    setRoomEdit(null);
+                    setBedEdit(null);
+                  }}>
+                  {floor.name}
+                  <span>Level {floor.floorNumber}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
+        {selectedFloor ? (
+          floorRooms.length ? (
+            <div className="inventory-room-map">
+              {floorRooms.map(room => {
+                const beds = dataset.beds.filter(bed => bed.roomId === room.id);
+                const occupiedCount = beds.filter(bed => bed.status === 'occupied').length;
+                const availableCount = beds.filter(bed => bed.status === 'available').length;
+                const isSelected = room.id === selectedRoom?.id;
+                return (
+                  <button
+                    type="button"
+                    key={room.id}
+                    className={`inventory-room-card ${isSelected ? 'active' : ''}`}
+                    onClick={() => {
+                      setRoomId(room.id);
+                      setRoomEdit(null);
+                      setBedEdit(null);
+                    }}
+                    aria-label={`View room ${room.roomNumber}`}>
+                    <div className="inventory-room-card-header">
+                      <span>
+                        <DoorOpen size={16} />
+                        Room {room.roomNumber}
+                      </span>
+                      <strong>{occupiedCount}/{beds.length}</strong>
+                    </div>
+                    <p className="inventory-room-meta">
+                      {room.roomType === 'four' ? '4 sharing' : `${room.roomType} sharing`}
+                      {' · '}{room.bathroomType === 'attached' ? 'Attached bath' : 'Common bath'}
+                      {room.hasAc ? ' · AC' : ''}
+                    </p>
+                    <div className="inventory-bed-grid" style={{ '--bed-columns': String(Math.min(beds.length, 4)) } as React.CSSProperties}>
+                      {beds.map(bed => (
+                        <span
+                          key={bed.id}
+                          className={`inventory-bed inventory-bed-${bed.status}`}
+                          title={`Bed ${bed.bedNumber}: ${bed.status}`}>
+                          <BedDouble size={15} />
+                          <span>{bed.bedNumber}</span>
+                        </span>
+                      ))}
+                    </div>
+                    <div className="inventory-room-card-footer">
+                      <span><i className="inventory-status-dot occupied" /> {occupiedCount} occupied</span>
+                      <span><i className="inventory-status-dot available" /> {availableCount} available</span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="inventory-empty-map">No rooms have been arranged on this floor yet.</div>
+          )
+        ) : (
+          <div className="inventory-empty-map">Add a floor to start arranging rooms and beds.</div>
+        )}
       </GlassCard>
 
       <div className="inventory-grid">
@@ -385,10 +504,10 @@ export function InventorySection({
                 onChange={event =>
                   setRoomEdit({ ...roomEdit, roomType: event.target.value as NewRoomInput['roomType'] })
                 }>
-                <option value="single" disabled={roomBeds.length > ROOM_CAPACITY.single}>Single</option>
-                <option value="double" disabled={roomBeds.length > ROOM_CAPACITY.double}>Double</option>
-                <option value="triple" disabled={roomBeds.length > ROOM_CAPACITY.triple}>Triple</option>
-                <option value="four" disabled={roomBeds.length > ROOM_CAPACITY.four}>Four sharing</option>
+                <option value="single" disabled={roomBeds.length > ROOM_BED_CAPACITY.single}>Single</option>
+                <option value="double" disabled={roomBeds.length > ROOM_BED_CAPACITY.double}>Double</option>
+                <option value="triple" disabled={roomBeds.length > ROOM_BED_CAPACITY.triple}>Triple</option>
+                <option value="four" disabled={roomBeds.length > ROOM_BED_CAPACITY.four}>Four sharing</option>
               </select>
               <select
                 className="glass-input"
@@ -495,6 +614,10 @@ export function InventorySection({
                 aria-label="Room rent per bed"
                 required
               />
+              <p className="inventory-room-bed-note">
+                Creates {ROOM_BED_CAPACITY[roomType]} available bed
+                {ROOM_BED_CAPACITY[roomType] === 1 ? '' : 's'} at this rent.
+              </p>
               <label className="inventory-checkbox">
                 <input type="checkbox" checked={hasAc} onChange={event => setHasAc(event.target.checked)} />
                 AC
@@ -566,12 +689,12 @@ export function InventorySection({
               <button type="submit" className="primary-btn action-btn-sm">Save</button>
             </form>
           ) : null}
-          {selectedRoom && roomBeds.length >= ROOM_CAPACITY[selectedRoom.roomType] ? (
+          {selectedRoom && roomBeds.length >= ROOM_BED_CAPACITY[selectedRoom.roomType] ? (
             <p className="cell-muted">This room has reached its sharing capacity.</p>
           ) : null}
           {capabilities.canManageInventory &&
           selectedRoom &&
-          roomBeds.length < ROOM_CAPACITY[selectedRoom.roomType] ? (
+          roomBeds.length < ROOM_BED_CAPACITY[selectedRoom.roomType] ? (
             <form
               className="inventory-add-form"
               onSubmit={event =>
