@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { Manrope } from 'next/font/google';
 import React from 'react';
+import { ToastProvider } from '@/components/ui/Toast';
 import { AuthProvider } from '@/context/AuthContext';
 import '../styles/liquidGlass.css';
 
@@ -11,19 +12,19 @@ const manrope = Manrope({
 });
 
 export const metadata: Metadata = {
-  title: 'Apna PG — Super Admin',
-  description: 'Monochrome Liquid Glass Super Admin Console for Apna PG',
+  title: { default: 'Apna PG', template: '%s · Apna PG' },
+  description: 'Manage PG properties, tenants, rent and complaints.',
 };
 
 export default function RootLayout({
   children,
-}: Readonly<{
-  children: React.ReactNode;
-}>): React.JSX.Element {
+}: Readonly<{ children: React.ReactNode }>): React.JSX.Element {
   return (
     <html lang="en" suppressHydrationWarning>
       <body className={manrope.className}>
-        <AuthProvider>{children}</AuthProvider>
+        <ToastProvider>
+          <AuthProvider>{children}</AuthProvider>
+        </ToastProvider>
       </body>
     </html>
   );

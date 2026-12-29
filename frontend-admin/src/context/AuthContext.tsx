@@ -1,89 +1,82 @@
 'use client';
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import {
-  getCurrentSession,
-  signInAdmin,
-  signOutAdmin,
-  signUpAdmin,
-} from '@/services/authService';
-import type { AuthMutationResult, AuthSession, LoginInput, SignupInput } from '@/types/auth';
+import { errorMessage } from '@/lib/api/errors';
+import { onSessionEnded } from '@/lib/api/session';
+import * as auth from '@/services/authService';
+import type { ConsoleUser, LoginInput, SignupInput } from '@/types/auth';
 
 interface AuthContextValue {
-  session: AuthSession | null;
+  user: ConsoleUser | null;
   isChecking: boolean;
-  isAuthenticated: boolean;
-  signIn: (input: LoginInput) => Promise<AuthMutationResult>;
-  signUp: (input: SignupInput) => Promise<AuthMutationResult>;
+  /** The server could not be reached, so it is not known who is signed in. */
+  checkError: string | null;
+  recheck: () => Promise<void>;
+  signIn: (input: LoginInput) => Promise<void>;
+  signUp: (input: SignupInput, otpCode: string) => Promise<void>;
   signOut: () => Promise<void>;
+  openOwnerAccount: (ownerId: string) => Promise<void>;
+  closeOwnerAccount: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-/** Provides shared admin authentication state and actions across routes. */
+/** Shares who is signed in, and the actions that change it, with every page. */
 export function AuthProvider({ children }: { children: React.ReactNode }): React.JSX.Element {
-  const [session, setSession] = useState<AuthSession | null>(null);
+  const [user, setUser] = useState<ConsoleUser | null>(null);
   const [isChecking, setIsChecking] = useState(true);
+  const [checkError, setCheckError] = useState<string | null>(null);
+
+  const recheck = useCallback(async () => {
+    setIsChecking(true);
+    setCheckError(null);
+    try {
+      setUser(await auth.loadUser());
+    } catch (error) {
+      setUser(null);
+      // After a refused session nothing is stored, and the sign-in page opens.
+      setCheckError(errorMessage(error));
+    } finally {
+      setIsChecking(false);
+    }
+  }, []);
 
   useEffect(() => {
-    let cancelled = false;
+    void recheck();
+  }, [recheck]);
 
-    async function hydrateSession() {
-      const current = await getCurrentSession();
-      if (!cancelled) {
-        setSession(current);
-        setIsChecking(false);
-      }
-    }
-
-    void hydrateSession();
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const signIn = useCallback(async (input: LoginInput): Promise<AuthMutationResult> => {
-    const result = await signInAdmin(input);
-    if (result.ok && result.session) {
-      setSession(result.session);
-    }
-    return result;
-  }, []);
-
-  const signUp = useCallback(async (input: SignupInput): Promise<AuthMutationResult> => {
-    const result = await signUpAdmin(input);
-    if (result.ok && result.session) {
-      setSession(result.session);
-    }
-    return result;
-  }, []);
-
-  const signOut = useCallback(async (): Promise<void> => {
-    await signOutAdmin();
-    setSession(null);
-  }, []);
+  useEffect(
+    () =>
+      onSessionEnded(() => {
+        void auth.loadUser().then(setUser, () => setUser(null));
+      }),
+    [],
+  );
 
   const value = useMemo<AuthContextValue>(
     () => ({
-      session,
+      user,
       isChecking,
-      isAuthenticated: session !== null,
-      signIn,
-      signUp,
-      signOut,
+      checkError,
+      recheck,
+      signIn: async input => setUser(await auth.signIn(input)),
+      signUp: async (input, otpCode) => setUser(await auth.signUp(input, otpCode)),
+      signOut: async () => {
+        await auth.signOut();
+        setUser(null);
+      },
+      openOwnerAccount: async ownerId => setUser(await auth.openOwnerAccount(ownerId)),
+      closeOwnerAccount: async () => setUser(await auth.closeOwnerAccount()),
     }),
-    [session, isChecking, signIn, signUp, signOut],
+    [user, isChecking, checkError, recheck],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
-/** Reads the current AuthContext value; must be used inside AuthProvider. */
+/** Reads the signed-in user; only works inside AuthProvider. */
 export function useAuth(): AuthContextValue {
   const context = useContext(AuthContext);
-  if (!context) {
-    throw new Error('useAuth must be used within an AuthProvider.');
-  }
+  if (!context) throw new Error('useAuth must be used within an AuthProvider.');
   return context;
 }

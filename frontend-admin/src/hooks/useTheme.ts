@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import type { ThemeMode } from '@/types/admin';
+import type { ThemeMode } from '@/types/console';
 
 const THEME_STORAGE_KEY = 'apnapg_admin_theme';
 

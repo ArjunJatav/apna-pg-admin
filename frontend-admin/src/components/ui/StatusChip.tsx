@@ -1,26 +1,24 @@
 import React from 'react';
 import { AlertCircle, CheckCircle2, Clock } from 'lucide-react';
-import type { StatusTone } from '@/types/admin';
+import { statusTone, toLabel } from '@/lib/formatters';
 
-const STATUS_ICON_BY_TONE: Record<StatusTone, React.ComponentType<{ size?: number }>> = {
-  paid: CheckCircle2,
-  dueSoon: Clock,
-  overdue: AlertCircle,
-};
+const ICON_BY_TONE = { paid: CheckCircle2, dueSoon: Clock, overdue: AlertCircle };
 
 interface StatusChipProps {
-  status: StatusTone;
-  label: string;
+  /** Any status from the API, like `past_due`. */
+  status: string;
+  /** Used instead of the status itself. */
+  label?: string;
 }
 
-/** Semantic pill badge communicating operational or billing status. */
+/** A coloured badge for a status. */
 export function StatusChip({ status, label }: StatusChipProps): React.JSX.Element {
-  const Icon = STATUS_ICON_BY_TONE[status];
-
+  const tone = statusTone(status);
+  const Icon = ICON_BY_TONE[tone];
   return (
-    <span className={`status-chip status-${status}`}>
+    <span className={`status-chip status-${tone}`}>
       <Icon size={14} />
-      <span>{label}</span>
+      <span>{label ?? toLabel(status)}</span>
     </span>
   );
 }

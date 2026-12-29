@@ -5,7 +5,6 @@ import type { UserRole } from '@/types/auth';
 interface RoleSelectorProps {
   value: UserRole;
   onChange: (role: UserRole) => void;
-  label?: string;
 }
 
 const ROLE_OPTIONS: Array<{
@@ -13,20 +12,16 @@ const ROLE_OPTIONS: Array<{
   title: string;
   icon: React.ComponentType<{ size?: number }>;
 }> = [
-  { role: 'super_admin', title: 'Super Admin', icon: ShieldCheck },
   { role: 'pg_owner', title: 'PG Owner', icon: Building2 },
+  { role: 'super_admin', title: 'Super Admin', icon: ShieldCheck },
 ];
 
-/** Segmented role selector switching between Super Admin and PG Owner accounts. */
-export function RoleSelector({
-  value,
-  onChange,
-  label = 'Account Type',
-}: RoleSelectorProps): React.JSX.Element {
+/** Switches between signing in as an owner and as an Apna PG admin. */
+export function RoleSelector({ value, onChange }: RoleSelectorProps): React.JSX.Element {
   return (
     <div className="field-group">
-      <span className="field-label">{label}</span>
-      <div className="role-selector" role="radiogroup" aria-label={label}>
+      <span className="field-label">Sign in as</span>
+      <div className="role-selector" role="radiogroup" aria-label="Sign in as">
         {ROLE_OPTIONS.map(option => {
           const Icon = option.icon;
           const isSelected = value === option.role;

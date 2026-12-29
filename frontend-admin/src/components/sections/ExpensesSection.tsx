@@ -1,16 +1,21 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Plus, X } from 'lucide-react';
+import { Plus } from 'lucide-react';
+import type { SectionProps } from '@/components/sections/types';
+import { ActionButton } from '@/components/ui/ActionButton';
 import { DataTable, type TableColumn } from '@/components/ui/DataTable';
-import { GlassCard } from '@/components/ui/GlassCard';
+import { SelectField, TextField, toOptions } from '@/components/ui/Field';
+import { Figures } from '@/components/ui/Figures';
+import { FormCard } from '@/components/ui/FormCard';
 import { StatusChip } from '@/components/ui/StatusChip';
-import type { NewExpenseInput, UpdateExpenseInput } from '@/domain/adminReducer';
-import type { RoleCapabilities } from '@/domain/permissions';
+import { currentMonth, formatDate, today } from '@/lib/dates';
+import { newIdempotencyKey } from '@/lib/api/client';
 import { formatInr } from '@/lib/formatters';
-import type { AdminExpense, AdminProperty } from '@/types/admin';
+import { createExpense, updateExpense, voidExpense } from '@/services/ownerService';
+import type { Expense, Property } from '@/types/console';
 
-const EXPENSE_CATEGORIES = [
+const CATEGORIES = [
   'Lease',
   'Electricity',
   'Water',
@@ -22,405 +27,177 @@ const EXPENSE_CATEGORIES = [
   'Cleaning',
   'Utilities',
   'Other',
-] as const;
+];
 
-interface ExpensesSectionProps {
-  expenses: AdminExpense[];
-  properties: AdminProperty[];
-  capabilities: RoleCapabilities;
-  onAddExpense: (payload: NewExpenseInput) => void | Promise<boolean>;
-  onUpdateExpense: (payload: UpdateExpenseInput) => void | Promise<boolean>;
-  onVoidExpense: (id: string) => void | Promise<boolean>;
-}
+const ALL = 'all';
 
-/** Records property expenses and preserves corrections as auditable voids. */
-export function ExpensesSection({
-  expenses,
-  properties,
-  capabilities,
-  onAddExpense,
-  onUpdateExpense,
-  onVoidExpense,
-}: ExpensesSectionProps): React.JSX.Element {
-  const [formOpen, setFormOpen] = useState(false);
-  const [editingId, setEditingId] = useState('');
-  const [propertyId, setPropertyId] = useState(properties[0]?.id ?? '');
-  const [category, setCategory] = useState<string>(EXPENSE_CATEGORIES[0]);
-  const [description, setDescription] = useState('');
-  const [amount, setAmount] = useState('');
-  const [expenseDate, setExpenseDate] = useState(new Date().toISOString().slice(0, 10));
-  const [voidConfirmationId, setVoidConfirmationId] = useState('');
-  const [monthFilter, setMonthFilter] = useState(new Date().toISOString().slice(0, 7));
-  const [categoryFilter, setCategoryFilter] = useState('All');
-  const [recurring, setRecurring] = useState(false);
-  const [recurringConfirmed, setRecurringConfirmed] = useState(false);
-  const [paymentMode, setPaymentMode] = useState('Cash');
-  const [vendor, setVendor] = useState('');
+const toCategoryOptions = (categories: string[]) =>
+  [...new Set(categories)].map(value => ({ value, label: value }));
 
-  function resetForm() {
-    setFormOpen(false);
-    setEditingId('');
-    setDescription('');
-    setAmount('');
-    setExpenseDate(new Date().toISOString().slice(0, 10));
-    setCategory(EXPENSE_CATEGORIES[0]);
-    setPropertyId(properties[0]?.id ?? '');
+/** What the PG spent. A wrong entry is voided, not erased, so the record stays honest. */
+export function ExpensesSection({ can, data, all, save }: SectionProps): React.JSX.Element {
+  const [month, setMonth] = useState(currentMonth());
+  const [category, setCategory] = useState(ALL);
+  const [editing, setEditing] = useState<Expense | 'new' | null>(null);
+  const openProperties = all.properties.filter(p => p.status === 'active');
+  const nameOf = new Map(all.properties.map(p => [p.id, p.name]));
+
+  const expenses = data.expenses.filter(
+    e => e.expenseDate.startsWith(month) && (category === ALL || e.category === category),
+  );
+  const byCategory = new Map<string, number>();
+  for (const { status, category: name, amount } of expenses) {
+    if (status === 'active') byCategory.set(name, (byCategory.get(name) ?? 0) + amount);
   }
+  const total = [...byCategory.values()].reduce((sum, amount) => sum + amount, 0);
 
-  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (recurring && !recurringConfirmed) {
-      if (!window.confirm('Add this as a recurring monthly expense?')) return;
-      setRecurringConfirmed(true);
-    }
-    const parsedAmount = Number(amount);
-    if (!propertyId || !category || !Number.isFinite(parsedAmount) || parsedAmount <= 0) {
-      return;
-    }
-
-    const values = {
-      propertyId,
-      category,
-      description: description.trim(),
-      amount: parsedAmount,
-      expenseDate,
-    };
-    const saved = editingId
-      ? await onUpdateExpense({ ...values, id: editingId })
-      : await onAddExpense(values);
-    if (saved !== false) resetForm();
-  }
-
-  function startEditing(expense: AdminExpense) {
-    setEditingId(expense.id);
-    setPropertyId(expense.propertyId);
-    setCategory(expense.category);
-    setDescription(expense.description);
-    setAmount(String(expense.amount));
-    setExpenseDate(expense.expenseDate);
-    setFormOpen(true);
-  }
-
-  async function confirmVoid(id: string) {
-    const saved = await onVoidExpense(id);
-    if (saved !== false) setVoidConfirmationId('');
-  }
-
-  const propertyNameById = new Map(properties.map(property => [property.id, property.name]));
-  const activeExpenses = expenses.filter(expense =>
-    expense.status === 'active'
-    && expense.expenseDate.startsWith(monthFilter)
-    && (categoryFilter === 'All' || expense.category === categoryFilter));
-  const expenseTotal = activeExpenses.reduce((sum, expense) => sum + expense.amount, 0);
-  const filteredExpenses = expenses.filter(expense =>
-    expense.expenseDate.startsWith(monthFilter)
-    && (categoryFilter === 'All' || expense.category === categoryFilter));
-  const columns: Array<TableColumn<AdminExpense>> = [
+  const columns: TableColumn<Expense>[] = [
+    { header: 'Date', render: e => formatDate(e.expenseDate) },
+    { header: 'Property', render: e => nameOf.get(e.propertyId) },
+    { header: 'Category', cellClassName: 'cell-strong', render: e => e.category },
+    { header: 'Details', render: e => e.description },
+    { header: 'Amount', cellClassName: 'cell-strong', render: e => formatInr(e.amount) },
     {
-      key: 'property',
-      header: 'Property',
-      render: expense => propertyNameById.get(expense.propertyId) ?? 'Property',
-    },
-    { key: 'date', header: 'Date', render: expense => expense.expenseDate },
-    { key: 'category', header: 'Category', cellClassName: 'cell-strong', render: expense => expense.category },
-    {
-      key: 'description',
-      header: 'Description',
-      render: expense => expense.description || '—',
-    },
-    { key: 'amount', header: 'Amount', cellClassName: 'cell-strong', render: expense => formatInr(expense.amount) },
-    {
-      key: 'status',
       header: 'Status',
-      render: expense => (
-        <StatusChip
-          status={expense.status === 'active' ? 'paid' : 'overdue'}
-          label={expense.status === 'active' ? 'Recorded' : 'Voided'}
-        />
+      render: e => (
+        <StatusChip status={e.status} label={e.status === 'active' ? 'Recorded' : 'Voided'} />
       ),
     },
-    ...(capabilities.canManageExpenses
-      ? [
-          {
-            key: 'actions',
-            header: 'Actions',
-            render: (expense: AdminExpense) =>
-              expense.status === 'active' ? (
-                <div className="table-actions">
-                  <button
-                    type="button"
-                    className="glass-pill action-btn-sm"
-                    onClick={() => startEditing(expense)}>
-                    Edit
-                  </button>
-                  {voidConfirmationId === expense.id ? (
-                    <>
-                      <button
-                        type="button"
-                        className="primary-btn action-btn-sm"
-                        onClick={() => void confirmVoid(expense.id)}>
-                        Confirm void
-                      </button>
-                      <button
-                        type="button"
-                        className="glass-pill action-btn-sm"
-                        onClick={() => setVoidConfirmationId('')}>
-                        Cancel
-                      </button>
-                    </>
-                  ) : (
-                    <button
-                      type="button"
-                      className="glass-pill action-btn-sm"
-                      onClick={() => setVoidConfirmationId(expense.id)}>
-                      Void
-                    </button>
-                  )}
-                </div>
-              ) : (
-                <span className="cell-muted">
-                  {expense.voidedBy ? `Voided by ${expense.voidedBy}` : 'Read-only record'}
-                </span>
-              ),
-          } satisfies TableColumn<AdminExpense>,
-        ]
-      : []),
   ];
-
-  if (!properties.length) {
-    return (
-      <GlassCard className="glass-table-wrap">
-        <h2 className="section-title">Expenses</h2>
-        <p className="cell-muted">Add a property before recording expenses.</p>
-      </GlassCard>
-    );
+  if (can.canManagePg) {
+    columns.push({
+      header: 'Actions',
+      render: e =>
+        e.status === 'active' ? (
+          <div className="table-actions">
+            <ActionButton onAction={() => setEditing(e)}>Edit</ActionButton>
+            <ActionButton
+              variant="danger"
+              confirm={`Void this ${formatInr(e.amount)} expense?`}
+              success="Expense voided."
+              onAction={() => save(() => voidExpense(e.propertyId, e.id))}>
+              Void
+            </ActionButton>
+          </div>
+        ) : (
+          '—'
+        ),
+    });
   }
 
   return (
     <>
-      <div className="billing-summary-grid expense-summary-grid">
-        <div><span>Expenses</span><strong>{formatInr(expenseTotal)}</strong></div>
-        <div><span>Categories</span><strong>{new Set(activeExpenses.map(expense => expense.category)).size}</strong></div>
-      </div>
-      <div className="section-filter-bar" aria-label="Expense filters">
-        <input
-          className="glass-input"
+      <div className="section-filter-bar">
+        <TextField
+          label="Month"
           type="month"
-          aria-label="Expense month"
-          value={monthFilter}
-          onChange={event => setMonthFilter(event.target.value)}
+          value={month}
+          onChange={value => setMonth(value || currentMonth())}
         />
-        <select
-          className="glass-input"
-          aria-label="Expense category"
-          value={categoryFilter}
-          onChange={event => setCategoryFilter(event.target.value)}>
-          <option value="All">All categories</option>
-          {[...new Set([...EXPENSE_CATEGORIES, ...expenses.map(expense => expense.category)])].map(item => (
-            <option key={item} value={item}>{item}</option>
-          ))}
-        </select>
+        <SelectField
+          label="Category"
+          value={category}
+          onChange={setCategory}
+          options={[
+            { value: ALL, label: 'All categories' },
+            ...toCategoryOptions([...CATEGORIES, ...all.expenses.map(e => e.category)]),
+          ]}
+        />
       </div>
-      {formOpen && capabilities.canManageExpenses ? (
-        <GlassCard className="inline-form-card">
-          <div className="table-header-row">
-            <h2 className="section-title">{editingId ? 'Edit Expense' : 'Record Expense'}</h2>
-            <button
-              type="button"
-              className="glass-pill action-btn-sm"
-              aria-label="Close expense form"
-              onClick={resetForm}>
-              <X size={13} />
-            </button>
-          </div>
-          <form className="auth-form" onSubmit={handleSubmit}>
-            <div className="inline-form-grid">
-              <div className="field-group">
-                <label className="field-label" htmlFor="expense-property">Property</label>
-                <select
-                  id="expense-property"
-                  className="glass-input"
-                  value={propertyId}
-                  onChange={event => setPropertyId(event.target.value)}
-                  required>
-                  {properties.map(property => (
-                    <option key={property.id} value={property.id}>{property.name}</option>
-                  ))}
-                </select>
-              </div>
-              <div className="field-group">
-                <label className="field-label" htmlFor="expense-category">Category</label>
-                <select
-                  id="expense-category"
-                  className="glass-input"
-                  value={category}
-                  onChange={event => setCategory(event.target.value)}
-                  required>
-                  {[...new Set([...EXPENSE_CATEGORIES, category])].map(item => (
-                    <option key={item} value={item}>{item}</option>
-                  ))}
-                </select>
-              </div>
-              <div className="field-group">
-                <label className="field-label" htmlFor="expense-date">Date</label>
-                <input
-                  id="expense-date"
-                  className="glass-input"
-                  type="date"
-                  value={expenseDate}
-                  onChange={event => setExpenseDate(event.target.value)}
-                  required
-                />
-              </div>
-              <div className="field-group">
-                <label className="field-label" htmlFor="expense-amount">Amount (INR)</label>
-                <input
-                  id="expense-amount"
-                  className="glass-input"
-                  type="number"
-                  min="0.01"
-                  step="0.01"
-                  value={amount}
-                  onChange={event => setAmount(event.target.value)}
-                  required
-                />
-              </div>
-              <div className="field-group">
-                <label className="field-label" htmlFor="expense-payment">Payment mode</label>
-                <select id="expense-payment" className="glass-input" value={paymentMode}
-                  onChange={event => setPaymentMode(event.target.value)}>
-                  <option value="Cash">Cash</option>
-                  <option value="UPI">UPI</option>
-                  <option value="Bank">Bank</option>
-                </select>
-              </div>
-              <div className="field-group">
-                <label className="field-label" htmlFor="expense-vendor">Vendor</label>
-                <input id="expense-vendor" className="glass-input" value={vendor}
-                  onChange={event => setVendor(event.target.value)} />
-              </div>
-              <label className="inventory-checkbox">
-                <input type="checkbox" checked={recurring}
-                  onChange={event => {
-                    setRecurring(event.target.checked);
-                    setRecurringConfirmed(false);
-                  }} />
-                Recurring monthly
-              </label>
-              <div className="field-group">
-                <label className="field-label" htmlFor="expense-photo">Bill photo</label>
-                <input id="expense-photo" type="file" className="glass-input" accept="image/*,.pdf" />
-              </div>
-            </div>
-            <div className="field-group">
-              <label className="field-label" htmlFor="expense-description">Description</label>
-              <textarea
-                id="expense-description"
-                className="glass-input"
-                rows={3}
-                value={description}
-                onChange={event => setDescription(event.target.value)}
-                placeholder="Add a note or bill reference"
-              />
-            </div>
-            <div className="inline-form-actions">
-              <button type="submit" className="primary-btn action-btn-sm">
-                {editingId ? 'Save changes' : 'Record expense'}
-              </button>
-            </div>
-          </form>
-        </GlassCard>
+      <Figures
+        items={[
+          { label: 'Total', value: formatInr(total) },
+          ...[...byCategory].map(([label, amount]) => ({ label, value: formatInr(amount) })),
+        ]}
+      />
+      {editing ? (
+        <ExpenseForm
+          key={editing === 'new' ? 'new' : editing.id}
+          expense={editing === 'new' ? null : editing}
+          properties={openProperties}
+          save={save}
+          onClose={() => setEditing(null)}
+        />
       ) : null}
-      <GlassCard className="overview-section-card">
-        <div className="table-header-row">
-          <h2 className="section-title">Expense breakdown</h2>
-          <span className="cell-muted">Selected month</span>
-        </div>
-        <div className="overview-secondary-grid">
-          {[...new Set(filteredExpenses.map(expense => expense.category))].map(item => (
-            <div key={item}>
-              <span>{item}</span>
-              <strong>{formatInr(filteredExpenses
-                .filter(expense => expense.category === item)
-                .reduce((sum, expense) => sum + expense.amount, 0))}</strong>
-            </div>
-          ))}
-        </div>
-        {filteredExpenses.length === 0 ? (
-          <p className="cell-muted">No expenses to chart for this month.</p>
-        ) : null}
-      </GlassCard>
-      <GlassCard className="overview-section-card">
-        <h2 className="section-title">6 month expense trend</h2>
-        <div className="overview-chart" role="img" aria-label="Six month expense trend">
-          {Array.from({ length: 6 }, (_, index) => {
-            const date = new Date();
-            date.setMonth(date.getMonth() - (5 - index));
-            const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
-            const total = expenses
-              .filter(expense => expense.status === 'active' && expense.expenseDate.startsWith(key))
-              .reduce((sum, expense) => sum + expense.amount, 0);
-            const max = Math.max(1, ...Array.from({ length: 6 }, (_, monthIndex) => {
-              const monthDate = new Date();
-              monthDate.setMonth(monthDate.getMonth() - (5 - monthIndex));
-              const monthKey = `${monthDate.getFullYear()}-${String(monthDate.getMonth() + 1).padStart(2, '0')}`;
-              return expenses
-                .filter(expense => expense.status === 'active' && expense.expenseDate.startsWith(monthKey))
-                .reduce((sum, expense) => sum + expense.amount, 0);
-            }));
-            return (
-              <div className="overview-chart-column" key={key}>
-                <div className="overview-chart-bars">
-                  <span className="overview-chart-bar expense"
-                    style={{ height: `${(total / max) * 100}%` }} title={formatInr(total)} />
-                </div>
-                <span>{date.toLocaleDateString('en-IN', { month: 'short', timeZone: 'Asia/Kolkata' })}</span>
-              </div>
-            );
-          })}
-        </div>
-      </GlassCard>
       <DataTable
-        title="Property Expenses"
-        rows={filteredExpenses}
+        title="Expenses"
+        rows={expenses}
         columns={columns}
-        getRowKey={expense => expense.id}
+        emptyMessage="No expenses for this month."
         headerAction={
-          capabilities.canManageExpenses && !formOpen ? (
-            <div className="table-actions">
-              <button type="button" className="glass-pill action-btn-sm"
-                onClick={() => {
-                  const csv = ['Date,Property,Category,Amount,Status',
-                    ...filteredExpenses.map(expense => [
-                      expense.expenseDate,
-                      propertyNameById.get(expense.propertyId) ?? 'Property',
-                      expense.category,
-                      expense.amount,
-                      expense.status,
-                    ].join(','))].join('\n');
-                  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-                  const url = URL.createObjectURL(blob);
-                  const link = document.createElement('a');
-                  link.href = url;
-                  link.download = `expenses-${monthFilter}.csv`;
-                  link.click();
-                  URL.revokeObjectURL(url);
-                }}>Export Excel</button>
-              <button
-                type="button"
-                className="primary-btn action-btn-sm btn-with-icon"
-                onClick={() => {
-                  resetForm();
-                  setFormOpen(true);
-                }}>
-                <Plus size={13} />
-                <span>Record expense</span>
-              </button>
-            </div>
+          can.canManagePg && openProperties.length ? (
+            <ActionButton variant="primary" onAction={() => setEditing('new')}>
+              <Plus size={13} /> Add expense
+            </ActionButton>
           ) : null
         }
-        emptyMessage="No expenses match your search."
       />
     </>
+  );
+}
+
+interface ExpenseFormProps extends Pick<SectionProps, 'save'> {
+  /** Null records a new expense. */
+  expense: Expense | null;
+  properties: Property[];
+  onClose: () => void;
+}
+
+function ExpenseForm({ expense, properties, save, onClose }: ExpenseFormProps): React.JSX.Element {
+  const [propertyId, setPropertyId] = useState(expense?.propertyId ?? properties[0].id);
+  const [category, setCategory] = useState(expense?.category ?? CATEGORIES[0]);
+  const [title, setTitle] = useState(expense?.description ?? '');
+  const [amount, setAmount] = useState(expense ? String(expense.amount) : '');
+  const [expenseDate, setExpenseDate] = useState(expense?.expenseDate ?? today());
+  const [key] = useState(newIdempotencyKey);
+
+  const submit = () =>
+    save(() => {
+      const input = { category, title, amount: Number(amount), expenseDate };
+      return expense
+        ? updateExpense(expense.propertyId, expense.id, input)
+        : createExpense(propertyId, input, key);
+    });
+
+  return (
+    <FormCard
+      title={expense ? 'Edit expense' : 'Add an expense'}
+      submitLabel={expense ? 'Save changes' : 'Add expense'}
+      success={expense ? 'Expense updated.' : 'Expense added.'}
+      onSubmit={submit}
+      onClose={onClose}>
+      <div className="inline-form-grid">
+        {expense ? null : (
+          <SelectField
+            label="Property"
+            value={propertyId}
+            onChange={setPropertyId}
+            options={toOptions(properties)}
+          />
+        )}
+        <SelectField
+          label="Category"
+          value={category}
+          onChange={setCategory}
+          options={toCategoryOptions([...CATEGORIES, category])}
+        />
+        <TextField label="Details" value={title} onChange={setTitle} minLength={2} required />
+        <TextField
+          label="Amount (₹)"
+          type="number"
+          min={1}
+          value={amount}
+          onChange={setAmount}
+          required
+        />
+        <TextField
+          label="Date"
+          type="date"
+          value={expenseDate}
+          onChange={setExpenseDate}
+          required
+        />
+      </div>
+    </FormCard>
   );
 }

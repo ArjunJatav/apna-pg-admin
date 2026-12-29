@@ -1,0 +1,816 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Calendar dates are stored as text: days as YYYY-MM-DD, months as YYYY-MM.
+// Money is whole rupees.
+
+// ============================================================================
+// Enums
+// ============================================================================
+
+enum UserStatus {
+  active
+  suspended
+}
+
+enum UserRole {
+  owner
+  tenant
+}
+
+enum OtpPurpose {
+  login
+  verify
+  reset
+}
+
+enum PropertyStatus {
+  active
+  archived
+}
+
+enum PgType {
+  boys
+  girls
+  co_living
+}
+
+enum BathroomType {
+  attached
+  common
+}
+
+enum TenantStatus {
+  upcoming
+  active
+  inactive
+}
+
+enum KycStatus {
+  pending
+  verified
+  rejected
+}
+
+enum InviteStatus {
+  sent
+  opened
+  submitted
+  changes_requested
+  approved
+  rejected
+  expired
+}
+
+enum PaymentMode {
+  cash
+  upi
+  bank
+}
+
+enum ComplaintStatus {
+  open
+  in_progress
+  resolved
+}
+
+enum DepositType {
+  deposit
+  refund
+  deduction
+}
+
+enum Weekday {
+  Mon
+  Tue
+  Wed
+  Thu
+  Fri
+  Sat
+  Sun
+}
+
+enum NotificationKind {
+  payment
+  complaint
+  invite
+  notice
+  system
+}
+
+enum TicketStatus {
+  open
+  in_progress
+  resolved
+  closed
+}
+
+enum AdminRole {
+  super_admin
+  operations
+  support
+}
+
+enum SubscriptionStatus {
+  trialing
+  active
+  past_due
+  cancelled
+}
+
+enum SubscriptionPaymentStatus {
+  pending
+  paid
+  refunded
+}
+
+// ============================================================================
+// Identity
+// ============================================================================
+
+model User {
+  id           String     @id @default(uuid()) @db.Uuid
+  name         String     @default("")
+  email        String?    @unique
+  /// Always +91XXXXXXXXXX.
+  phone        String     @unique
+  passwordHash String?    @map("password_hash")
+  /// Null until the person picks a role the first time they sign in.
+  role         UserRole?
+  organization String?
+  upiId        String?    @map("upi_id")
+  status       UserStatus @default(active)
+  deletedAt    DateTime?  @map("deleted_at")
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+
+  properties           Property[]
+  tenancies            Tenant[]
+  refreshTokens        RefreshToken[]
+  preferences          UserPreference?
+  notifications        Notification[]
+  supportTickets       SupportTicket[]
+  auditLogs            AuditLog[]
+  subscription         OwnerSubscription?
+  subscriptionPayments SubscriptionPayment[]
+
+  @@index([role])
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  /// Long sessions ("remember me") keep their length when renewed.
+  isLong    Boolean   @default(false) @map("is_long")
+  expiresAt DateTime  @map("expires_at")
+  revokedAt DateTime? @map("revoked_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model OtpCode {
+  id         String     @id @default(uuid()) @db.Uuid
+  phone      String
+  codeHash   String     @map("code_hash")
+  purpose    OtpPurpose
+  attempts   Int        @default(0)
+  expiresAt  DateTime   @map("expires_at")
+  consumedAt DateTime?  @map("consumed_at")
+  createdAt  DateTime   @default(now()) @map("created_at")
+
+  @@index([phone, purpose, createdAt])
+  @@map("otp_codes")
+}
+
+model UserPreference {
+  userId          String   @id @map("user_id") @db.Uuid
+  rentReminders   Boolean  @default(true) @map("rent_reminders")
+  complaintAlerts Boolean  @default(true) @map("complaint_alerts")
+  inviteAlerts    Boolean  @default(true) @map("invite_alerts")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_preferences")
+}
+
+// ============================================================================
+// Properties & Inventory
+// ============================================================================
+
+model Property {
+  id           String         @id @default(uuid()) @db.Uuid
+  ownerId      String         @map("owner_id") @db.Uuid
+  name         String
+  address      String
+  city         String
+  pincode      String         @default("")
+  description  String         @default("")
+  pgType       PgType         @default(co_living) @map("pg_type")
+  rules        String?
+  upiId        String?        @map("upi_id")
+  checkInTime  String         @default("12:00") @map("check_in_time")
+  checkOutTime String         @default("11:00") @map("check_out_time")
+  amenities    String[]       @default([])
+  latitude     Float?
+  longitude    Float?
+  status       PropertyStatus @default(active)
+  createdAt    DateTime       @default(now()) @map("created_at")
+  updatedAt    DateTime       @updatedAt @map("updated_at")
+
+  owner            User                 @relation(fields: [ownerId], references: [id])
+  buildings        Building[]
+  rooms            Room[]
+  tenants          Tenant[]
+  invites          TenantInvite[]
+  invoices         RentInvoice[]
+  expenses         Expense[]
+  complaints       Complaint[]
+  electricityBills ElectricityBill[]
+  messPlans        MessPlan[]
+  messMenu         MessMenuDay[]
+  deposits         DepositTransaction[]
+  notices          Notice[]
+  messageLogs      MessageLog[]
+  auditLogs        AuditLog[]
+
+  @@index([ownerId])
+  @@index([city])
+  @@map("properties")
+}
+
+model Building {
+  id         String   @id @default(uuid()) @db.Uuid
+  propertyId String   @map("property_id") @db.Uuid
+  name       String
+  notes      String   @default("")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  property Property @relation(fields: [propertyId], references: [id])
+  floors   Floor[]
+
+  @@unique([propertyId, name])
+  @@map("buildings")
+}
+
+model Floor {
+  id          String   @id @default(uuid()) @db.Uuid
+  buildingId  String   @map("building_id") @db.Uuid
+  floorNumber Int      @map("floor_number")
+  name        String
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  building Building @relation(fields: [buildingId], references: [id])
+  rooms    Room[]
+
+  @@unique([buildingId, floorNumber])
+  @@map("floors")
+}
+
+model Room {
+  id           String       @id @default(uuid()) @db.Uuid
+  propertyId   String       @map("property_id") @db.Uuid
+  floorId      String       @map("floor_id") @db.Uuid
+  name         String
+  bathroomType BathroomType @default(common) @map("bathroom_type")
+  hasAc        Boolean      @default(false) @map("has_ac")
+  /// Rent suggested for a new tenant; each tenant keeps their own agreed rent.
+  monthlyRent  Int          @map("monthly_rent")
+  amenities    String[]     @default([])
+  createdAt    DateTime     @default(now()) @map("created_at")
+  updatedAt    DateTime     @updatedAt @map("updated_at")
+
+  property   Property       @relation(fields: [propertyId], references: [id])
+  floor      Floor          @relation(fields: [floorId], references: [id])
+  beds       Bed[]
+  invites    TenantInvite[]
+  complaints Complaint[]
+
+  @@unique([floorId, name])
+  @@index([propertyId])
+  @@map("rooms")
+}
+
+/// Whether a bed is occupied or reserved is read from its tenants, so the two
+/// can never disagree.
+model Bed {
+  id               String   @id @default(uuid()) @db.Uuid
+  roomId           String   @map("room_id") @db.Uuid
+  bedNumber        Int      @map("bed_number")
+  monthlyRent      Int      @map("monthly_rent")
+  underMaintenance Boolean  @default(false) @map("under_maintenance")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  room    Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  tenants Tenant[]
+
+  @@unique([roomId, bedNumber])
+  @@map("beds")
+}
+
+// ============================================================================
+// Tenants
+// ============================================================================
+
+/// A stay. At most one upcoming or active stay per bed, enforced by a partial
+/// unique index in the migration.
+model Tenant {
+  id                    String       @id @default(uuid()) @db.Uuid
+  propertyId            String       @map("property_id") @db.Uuid
+  bedId                 String?      @map("bed_id") @db.Uuid
+  /// Room and bed as they were, kept after the bed is deleted.
+  roomName              String       @map("room_name")
+  bedNumber             Int          @map("bed_number")
+  /// The tenant's own login, linked by their verified phone number.
+  userId                String?      @map("user_id") @db.Uuid
+  fullName              String       @map("full_name")
+  phone                 String
+  monthlyRent           Int          @map("monthly_rent")
+  securityDeposit       Int          @default(0) @map("security_deposit")
+  joiningDate           String       @map("joining_date")
+  moveOutDate           String?      @map("move_out_date")
+  status                TenantStatus @default(active)
+  kycStatus             KycStatus    @default(pending) @map("kyc_status")
+  idType                String?      @map("id_type")
+  idLast4               String?      @map("id_last4")
+  emergencyContactName  String?      @map("emergency_contact_name")
+  emergencyContactPhone String?      @map("emergency_contact_phone")
+  createdAt             DateTime     @default(now()) @map("created_at")
+  updatedAt             DateTime     @updatedAt @map("updated_at")
+
+  property          Property             @relation(fields: [propertyId], references: [id])
+  bed               Bed?                 @relation(fields: [bedId], references: [id], onDelete: SetNull)
+  user              User?                @relation(fields: [userId], references: [id])
+  invoices          RentInvoice[]
+  complaints        Complaint[]
+  deposits          DepositTransaction[]
+  electricityShares ElectricityShare[]
+  messEnrollment    MessEnrollment?
+
+  @@index([propertyId, status])
+  @@index([bedId])
+  @@index([userId])
+  @@index([phone])
+  @@map("tenants")
+}
+
+model TenantInvite {
+  id              String       @id @default(uuid()) @db.Uuid
+  propertyId      String       @map("property_id") @db.Uuid
+  roomId          String       @map("room_id") @db.Uuid
+  token           String       @unique
+  tenantPhone     String       @map("tenant_phone")
+  tenantName      String       @map("tenant_name")
+  monthlyRent     Int          @map("monthly_rent")
+  securityDeposit Int          @default(0) @map("security_deposit")
+  joiningDate     String       @map("joining_date")
+  status          InviteStatus @default(sent)
+  expiresAt       DateTime     @map("expires_at")
+  reviewNotes     String?      @map("review_notes")
+  createdAt       DateTime     @default(now()) @map("created_at")
+  updatedAt       DateTime     @updatedAt @map("updated_at")
+
+  property    Property           @relation(fields: [propertyId], references: [id])
+  room        Room               @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  application TenantApplication?
+
+  @@index([propertyId])
+  @@map("tenant_invites")
+}
+
+model TenantApplication {
+  id                String   @id @default(uuid()) @db.Uuid
+  inviteId          String   @unique @map("invite_id") @db.Uuid
+  fullName          String   @map("full_name")
+  phone             String
+  email             String?
+  permanentAddress  String   @map("permanent_address")
+  city              String
+  state             String
+  pincode           String
+  idType            String   @map("id_type")
+  /// Only the last four characters of an ID number are ever stored.
+  idLast4           String   @map("id_last4")
+  /// File name inside the private uploads folder.
+  idFrontFile       String?  @map("id_front_file")
+  emergencyName     String   @map("emergency_name")
+  emergencyRelation String   @map("emergency_relation")
+  emergencyPhone    String   @map("emergency_phone")
+  occupationType    String   @map("occupation_type")
+  organizationName  String   @map("organization_name")
+  vehicleNumber     String?  @map("vehicle_number")
+  foodPreference    String?  @map("food_preference")
+  signatureName     String   @map("signature_name")
+  submittedAt       DateTime @default(now()) @map("submitted_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  invite TenantInvite @relation(fields: [inviteId], references: [id], onDelete: Cascade)
+
+  @@map("tenant_applications")
+}
+
+// ============================================================================
+// Money
+// ============================================================================
+
+/// One bill per tenant per month. Total, balance and status are calculated from
+/// these amounts, never stored.
+model RentInvoice {
+  id                String   @id @default(uuid()) @db.Uuid
+  propertyId        String   @map("property_id") @db.Uuid
+  tenantId          String   @map("tenant_id") @db.Uuid
+  billingMonth      String   @map("billing_month")
+  rentAmount        Int      @map("rent_amount")
+  electricityAmount Int      @default(0) @map("electricity_amount")
+  messAmount        Int      @default(0) @map("mess_amount")
+  lateFee           Int      @default(0) @map("late_fee")
+  paidAmount        Int      @default(0) @map("paid_amount")
+  dueDate           String   @map("due_date")
+  remindedOn        String?  @map("reminded_on")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  property Property      @relation(fields: [propertyId], references: [id])
+  tenant   Tenant        @relation(fields: [tenantId], references: [id])
+  payments RentPayment[]
+
+  @@unique([tenantId, billingMonth])
+  @@index([propertyId, billingMonth])
+  @@map("rent_invoices")
+}
+
+model RentPayment {
+  id            String      @id @default(uuid()) @db.Uuid
+  invoiceId     String      @map("invoice_id") @db.Uuid
+  amount        Int
+  mode          PaymentMode
+  reference     String      @default("")
+  receiptNumber String      @unique @map("receipt_number")
+  receivedAt    DateTime    @map("received_at")
+  /// Set when the owner marks a paid bill as pending again.
+  voidedAt      DateTime?   @map("voided_at")
+  createdAt     DateTime    @default(now()) @map("created_at")
+
+  invoice RentInvoice @relation(fields: [invoiceId], references: [id])
+
+  @@index([invoiceId])
+  @@index([receivedAt])
+  @@map("rent_payments")
+}
+
+model Expense {
+  id          String    @id @default(uuid()) @db.Uuid
+  propertyId  String    @map("property_id") @db.Uuid
+  category    String
+  title       String
+  amount      Int
+  expenseDate String    @map("expense_date")
+  notes       String?
+  /// Expenses are voided, not deleted, to keep the books traceable.
+  voidedAt    DateTime? @map("voided_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  property Property @relation(fields: [propertyId], references: [id])
+
+  @@index([propertyId, expenseDate])
+  @@map("expenses")
+}
+
+model DepositTransaction {
+  id         String      @id @default(uuid()) @db.Uuid
+  propertyId String      @map("property_id") @db.Uuid
+  tenantId   String      @map("tenant_id") @db.Uuid
+  type       DepositType
+  amount     Int
+  reason     String
+  date       String
+  createdAt  DateTime    @default(now()) @map("created_at")
+
+  property Property @relation(fields: [propertyId], references: [id])
+  tenant   Tenant   @relation(fields: [tenantId], references: [id])
+
+  @@index([propertyId])
+  @@index([tenantId])
+  @@map("deposit_transactions")
+}
+
+model ElectricityBill {
+  id               String   @id @default(uuid()) @db.Uuid
+  propertyId       String   @map("property_id") @db.Uuid
+  billingMonth     String   @map("billing_month")
+  totalAmount      Int      @map("total_amount")
+  meterReadingNote String   @default("") @map("meter_reading_note")
+  photoUrl         String?  @map("photo_url")
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  property Property           @relation(fields: [propertyId], references: [id])
+  shares   ElectricityShare[]
+
+  @@index([propertyId, billingMonth])
+  @@map("electricity_bills")
+}
+
+model ElectricityShare {
+  id       String @id @default(uuid()) @db.Uuid
+  billId   String @map("bill_id") @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+  amount   Int
+
+  bill   ElectricityBill @relation(fields: [billId], references: [id], onDelete: Cascade)
+  tenant Tenant          @relation(fields: [tenantId], references: [id])
+
+  @@unique([billId, tenantId])
+  @@map("electricity_shares")
+}
+
+// ============================================================================
+// Mess, Complaints & Notices
+// ============================================================================
+
+model MessPlan {
+  id          String   @id @default(uuid()) @db.Uuid
+  propertyId  String   @map("property_id") @db.Uuid
+  name        String
+  monthlyFee  Int      @map("monthly_fee")
+  description String   @default("")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  property    Property         @relation(fields: [propertyId], references: [id])
+  enrollments MessEnrollment[]
+
+  @@index([propertyId])
+  @@map("mess_plans")
+}
+
+model MessEnrollment {
+  id         String  @id @default(uuid()) @db.Uuid
+  tenantId   String  @unique @map("tenant_id") @db.Uuid
+  planId     String  @map("plan_id") @db.Uuid
+  isActive   Boolean @default(true) @map("is_active")
+  enrolledOn String  @map("enrolled_on")
+
+  tenant Tenant   @relation(fields: [tenantId], references: [id])
+  plan   MessPlan @relation(fields: [planId], references: [id])
+
+  @@map("mess_enrollments")
+}
+
+model MessMenuDay {
+  id         String  @id @default(uuid()) @db.Uuid
+  propertyId String  @map("property_id") @db.Uuid
+  day        Weekday
+  breakfast  String  @default("")
+  lunch      String  @default("")
+  snacks     String  @default("")
+  dinner     String  @default("")
+
+  property Property @relation(fields: [propertyId], references: [id])
+
+  @@unique([propertyId, day])
+  @@map("mess_menu_days")
+}
+
+model Complaint {
+  id          String          @id @default(uuid()) @db.Uuid
+  propertyId  String          @map("property_id") @db.Uuid
+  tenantId    String          @map("tenant_id") @db.Uuid
+  roomId      String?         @map("room_id") @db.Uuid
+  title       String
+  description String
+  category    String
+  status      ComplaintStatus @default(open)
+  photoUrl    String?         @map("photo_url")
+  ownerNotes  String?         @map("owner_notes")
+  resolvedAt  DateTime?       @map("resolved_at")
+  createdAt   DateTime        @default(now()) @map("created_at")
+  updatedAt   DateTime        @updatedAt @map("updated_at")
+
+  property Property @relation(fields: [propertyId], references: [id])
+  tenant   Tenant   @relation(fields: [tenantId], references: [id])
+  room     Room?    @relation(fields: [roomId], references: [id], onDelete: SetNull)
+
+  @@index([propertyId, status])
+  @@index([tenantId])
+  @@map("complaints")
+}
+
+model Notice {
+  id          String   @id @default(uuid()) @db.Uuid
+  propertyId  String   @map("property_id") @db.Uuid
+  title       String
+  body        String
+  isPublished Boolean  @default(false) @map("is_published")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  property Property @relation(fields: [propertyId], references: [id])
+
+  @@index([propertyId])
+  @@map("notices")
+}
+
+/// WhatsApp messages an owner opened from the panel. WhatsApp sends them from
+/// the owner's own number, so delivery is not known here.
+model MessageLog {
+  id             String   @id @default(uuid()) @db.Uuid
+  propertyId     String   @map("property_id") @db.Uuid
+  recipientPhone String   @map("recipient_phone")
+  templateName   String   @map("template_name")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  property Property @relation(fields: [propertyId], references: [id])
+
+  @@index([propertyId, createdAt])
+  @@map("message_logs")
+}
+
+model Notification {
+  id        String           @id @default(uuid()) @db.Uuid
+  userId    String           @map("user_id") @db.Uuid
+  kind      NotificationKind
+  title     String
+  body      String
+  readAt    DateTime?        @map("read_at")
+  createdAt DateTime         @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("notifications")
+}
+
+model SupportTicket {
+  id              String       @id @default(uuid()) @db.Uuid
+  userId          String       @map("user_id") @db.Uuid
+  subject         String
+  body            String
+  status          TicketStatus @default(open)
+  assignedAdminId String?      @map("assigned_admin_id") @db.Uuid
+  replyNote       String?      @map("reply_note")
+  createdAt       DateTime     @default(now()) @map("created_at")
+  updatedAt       DateTime     @updatedAt @map("updated_at")
+
+  user          User       @relation(fields: [userId], references: [id])
+  assignedAdmin AdminUser? @relation(fields: [assignedAdminId], references: [id])
+
+  @@index([status])
+  @@index([userId])
+  @@map("support_tickets")
+}
+
+// ============================================================================
+// Platform: admins, plans, audit
+// ============================================================================
+
+model AdminUser {
+  id           String    @id @default(uuid()) @db.Uuid
+  name         String
+  email        String    @unique
+  passwordHash String    @map("password_hash")
+  role         AdminRole
+  totpSecret   String    @map("totp_secret")
+  isActive     Boolean   @default(true) @map("is_active")
+  lastLoginAt  DateTime? @map("last_login_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  assignedTickets SupportTicket[]
+  auditLogs       AuditLog[]
+  broadcasts      Broadcast[]
+
+  @@map("admin_users")
+}
+
+model SaasPlan {
+  id           String   @id @default(uuid()) @db.Uuid
+  code         String   @unique
+  name         String
+  monthlyPrice Int      @map("monthly_price")
+  /// Null means unlimited.
+  bedLimit     Int?     @map("bed_limit")
+  features     String[]
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  subscriptions OwnerSubscription[]
+  payments      SubscriptionPayment[]
+
+  @@map("saas_plans")
+}
+
+model OwnerSubscription {
+  id               String             @id @default(uuid()) @db.Uuid
+  ownerId          String             @unique @map("owner_id") @db.Uuid
+  planId           String             @map("plan_id") @db.Uuid
+  status           SubscriptionStatus @default(active)
+  /// Null on the free plan, which never ends.
+  currentPeriodEnd String?            @map("current_period_end")
+  createdAt        DateTime           @default(now()) @map("created_at")
+  updatedAt        DateTime           @updatedAt @map("updated_at")
+
+  owner User     @relation(fields: [ownerId], references: [id])
+  plan  SaasPlan @relation(fields: [planId], references: [id])
+
+  @@index([status])
+  @@map("owner_subscriptions")
+}
+
+model SubscriptionPayment {
+  id               String                    @id @default(uuid()) @db.Uuid
+  ownerId          String                    @map("owner_id") @db.Uuid
+  planId           String                    @map("plan_id") @db.Uuid
+  amount           Int
+  months           Int                       @default(1)
+  status           SubscriptionPaymentStatus @default(pending)
+  gatewayOrderId   String?                   @unique @map("gateway_order_id")
+  gatewayPaymentId String?                   @unique @map("gateway_payment_id")
+  refundNote       String?                   @map("refund_note")
+  paidAt           DateTime?                 @map("paid_at")
+  createdAt        DateTime                  @default(now()) @map("created_at")
+  updatedAt        DateTime                  @updatedAt @map("updated_at")
+
+  owner User     @relation(fields: [ownerId], references: [id])
+  plan  SaasPlan @relation(fields: [planId], references: [id])
+
+  @@index([ownerId])
+  @@index([status])
+  @@map("subscription_payments")
+}
+
+model Broadcast {
+  id            String    @id @default(uuid()) @db.Uuid
+  adminId       String    @map("admin_id") @db.Uuid
+  title         String
+  body          String
+  /// Null reaches both owners and tenants.
+  targetRole    UserRole? @map("target_role")
+  targetCity    String?   @map("target_city")
+  deliveryCount Int       @default(0) @map("delivery_count")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  admin AdminUser @relation(fields: [adminId], references: [id])
+
+  @@map("broadcasts")
+}
+
+model AppConfig {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("app_configs")
+}
+
+model AuditLog {
+  id           String   @id @default(uuid()) @db.Uuid
+  actorUserId  String?  @map("actor_user_id") @db.Uuid
+  actorAdminId String?  @map("actor_admin_id") @db.Uuid
+  propertyId   String?  @map("property_id") @db.Uuid
+  action       String
+  entity       String
+  entityId     String?  @map("entity_id")
+  /// A short line people can read, shown in the activity feed.
+  summary      String
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  actorUser  User?      @relation(fields: [actorUserId], references: [id])
+  actorAdmin AdminUser? @relation(fields: [actorAdminId], references: [id])
+  property   Property?  @relation(fields: [propertyId], references: [id])
+
+  @@index([propertyId, createdAt])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+model IdempotencyKey {
+  id           String   @id @default(uuid()) @db.Uuid
+  key          String
+  actorKey     String   @map("actor_key")
+  method       String
+  path         String
+  statusCode   Int      @map("status_code")
+  responseBody Json     @map("response_body")
+  expiresAt    DateTime @map("expires_at")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@unique([key, actorKey, method, path])
+  @@index([expiresAt])
+  @@map("idempotency_keys")
+}

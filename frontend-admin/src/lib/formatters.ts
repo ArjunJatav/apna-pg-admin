@@ -1,12 +1,4 @@
-import type {
-  ComplaintStatus,
-  InvoiceStatus,
-  KycStatus,
-  PropertyStatus,
-  StatusTone,
-  SubscriptionStatus,
-  WhatsAppDeliveryStatus,
-} from '@/types/admin';
+import type { StatusTone } from '@/types/console';
 
 const INR_FORMATTER = new Intl.NumberFormat('en-IN', {
   style: 'currency',
@@ -14,72 +6,35 @@ const INR_FORMATTER = new Intl.NumberFormat('en-IN', {
   maximumFractionDigits: 0,
 });
 
-/** Formats a numeric amount in Indian Rupees with zero decimal places. */
-export function formatInr(amount: number): string {
-  return INR_FORMATTER.format(amount);
+export const formatInr = (amount: number): string => INR_FORMATTER.format(amount);
+
+/** `in_progress` becomes `In progress`. */
+export function toLabel(value: string): string {
+  const words = value.replace(/_/g, ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-/** Case-insensitive substring matcher across one or more record fields. */
-export function matchesSearch(query: string, fields: Array<string | number>): boolean {
-  if (!query) {
-    return true;
-  }
-  return fields.some(field => String(field).toLowerCase().includes(query));
+const GOOD = new Set(['active', 'verified', 'paid', 'resolved', 'closed', 'trialing', 'published']);
+const BAD = new Set([
+  'overdue',
+  'rejected',
+  'open',
+  'past_due',
+  'cancelled',
+  'suspended',
+  'voided',
+]);
+
+/** Green, amber or red for any status the API returns. */
+export function statusTone(status: string): StatusTone {
+  if (GOOD.has(status)) return 'paid';
+  return BAD.has(status) ? 'overdue' : 'dueSoon';
 }
 
-export interface StatusPresentation {
-  tone: StatusTone;
-  label: string;
-}
-
-export function getPropertyStatusMeta(status: PropertyStatus): StatusPresentation {
-  return status === 'active'
-    ? { tone: 'paid', label: 'Active' }
-    : { tone: 'dueSoon', label: 'Archived' };
-}
-
-export function getSubscriptionStatusMeta(status: SubscriptionStatus): StatusPresentation {
-  return status === 'active'
-    ? { tone: 'paid', label: 'Active' }
-    : { tone: 'overdue', label: 'Past Due' };
-}
-
-export function getKycStatusMeta(status: KycStatus): StatusPresentation {
-  const toneByStatus: Record<KycStatus, StatusTone> = {
-    verified: 'paid',
-    pending: 'dueSoon',
-    rejected: 'overdue',
-  };
-  return { tone: toneByStatus[status], label: status.toUpperCase() };
-}
-
-export function getInvoiceStatusMeta(status: InvoiceStatus): StatusPresentation {
-  const toneByStatus: Record<InvoiceStatus, StatusTone> = {
-    due: 'dueSoon',
-    paid: 'paid',
-    partial: 'dueSoon',
-    overdue: 'overdue',
-  };
-  return { tone: toneByStatus[status], label: status.toUpperCase() };
-}
-
-export function getComplaintStatusMeta(status: ComplaintStatus): StatusPresentation {
-  const toneByStatus: Record<ComplaintStatus, StatusTone> = {
-    resolved: 'paid',
-    in_progress: 'dueSoon',
-    open: 'overdue',
-  };
-  return {
-    tone: toneByStatus[status],
-    label: status.replace('_', ' ').toUpperCase(),
-  };
-}
-
-export function getWhatsAppStatusMeta(status: WhatsAppDeliveryStatus): StatusPresentation {
-  const toneByStatus: Record<WhatsAppDeliveryStatus, StatusTone> = {
-    delivered: 'paid',
-    sent: 'dueSoon',
-    failed: 'overdue',
-  };
-  return { tone: toneByStatus[status], label: status.toUpperCase() };
+/** Splits "Wi-Fi, CCTV" into a clean list. */
+export function toList(text: string): string[] {
+  return text
+    .split(',')
+    .map(item => item.trim())
+    .filter(Boolean);
 }

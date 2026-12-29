@@ -1,39 +1,35 @@
-import type { DataSource } from '@/types/admin';
-
 export type UserRole = 'super_admin' | 'pg_owner';
 
-export interface AdminUser {
+/** What an Apna PG team member may do. */
+export type AdminRole = 'super_admin' | 'operations' | 'support';
+
+export interface ConsoleUser {
   id: string;
   fullName: string;
   email: string;
   organization: string;
+  phone: string;
   role: UserRole;
-}
-
-export interface AuthSession {
-  user: AdminUser;
-  mode: DataSource;
-  signedInAt: string;
+  adminRole?: AdminRole;
+  /** A super admin is looking at this owner's account; nothing can be changed. */
+  isReadOnly: boolean;
 }
 
 export interface LoginInput {
-  email: string;
+  role: UserRole;
+  /** Email, or a mobile number for owners. */
+  identifier: string;
   password: string;
-  expectedRole?: UserRole;
+  /** Super admins only. */
+  totpCode: string;
+  rememberMe: boolean;
 }
 
 export interface SignupInput {
   fullName: string;
   organization: string;
   email: string;
+  phone: string;
   password: string;
   confirmPassword: string;
-  role: UserRole;
-}
-
-export interface AuthMutationResult {
-  ok: boolean;
-  session?: AuthSession;
-  requiresEmailConfirmation?: boolean;
-  error?: string;
 }
